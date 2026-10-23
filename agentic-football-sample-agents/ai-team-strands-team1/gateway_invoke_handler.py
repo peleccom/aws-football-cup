@@ -1,8 +1,22 @@
 """Invoke handler for Gateway-enabled agents.
 
-Similar to the shared lib's agent_base.create_invoke_handler, but wraps
-the agent call inside the MCPClient context manager so Gateway tools
-are available during invocation.
+Two modes of MCP tool integration are supported:
+
+1. **Legacy raw-schema mode** (gateway team): tools are eagerly listed via
+   `list_tools_sync()` at agent creation, and the invoke handler wraps the
+   call in `with mcp_client:` so the connection is active for tool execution.
+   This is the original gateway-team approach.
+
+2. **ToolProvider mode** (team1): `MCPClient` is passed to the Agent as a
+   ToolProvider (`tools=[mcp_client]`). Strands then manages the client
+   lifecycle internally — calling `load_tools()` lazily and executing tool
+   calls through the same client. In this mode the invoke handler must NOT
+   wrap the call in `with mcp_client:` — that causes "client session is
+   currently running" errors.
+
+The handler auto-detects which mode is active by checking whether the agent's
+tools list contains the MCPClient instance itself (ToolProvider mode) or raw
+tool dicts (legacy mode).
 """
 
 import json
@@ -14,6 +28,21 @@ from agent_base import parse_prompt, team_id_from
 from parsing import parse_commands
 from state import summarize_state
 from fallback import FallbackConfig, build_last_resort
+
+
+def _is_tool_provider_mode(agent: Agent, mcp_client: MCPClient) -> bool:
+    """True when the agent was created with tools=[mcp_client] (ToolProvider mode)."""
+    # Strands stores tools internally; we check if any tool is our MCPClient
+    # or if the agent's tool registry knows about our client.
+    # A reliable proxy: in ToolProvider mode the agent has no raw schemas
+    # pre-loaded, so `agent.tools` is empty or contains the client.
+    try:
+        agent_tools = getattr(agent, "_tools", None) or getattr(agent, "tools", None) or []
+        if not agent_tools:
+            return True  # No tools loaded yet — ToolProvider will load them lazily
+        return any(t is mcp_client for t in agent_tools)
+    except Exception:
+        return False
 
 
 def create_gateway_invoke_handler(
@@ -28,6 +57,9 @@ def create_gateway_invoke_handler(
     """Register the @app.entrypoint handler with Gateway MCP context."""
     log = app.logger
     last_resort = build_last_resort(fallback_cfg, my_player_id)
+    tool_provider_mode = _is_tool_provider_mode(agent, mcp_client)
+    log.info(f"{position_label} invoke handler mode: "
+             f"{'ToolProvider' if tool_provider_mode else 'legacy raw-schema'}")
 
     @app.entrypoint
     async def invoke(payload, context):
@@ -47,9 +79,15 @@ def create_gateway_invoke_handler(
             )
             log.info(f"{position_label} gateway agent invoked for team {team_id}, controlling player {effective_pid}")
 
-            # Use MCP client context so Gateway tools are available
-            with mcp_client:
+            if tool_provider_mode:
+                # Strands manages the MCPClient lifecycle for tool execution.
+                # Do NOT wrap in `with mcp_client:` — that causes nested-session errors.
                 response = agent(state_summary)
+            else:
+                # Legacy mode: raw schemas were pre-loaded; we must enter the
+                # client context so tool calls have an active connection.
+                with mcp_client:
+                    response = agent(state_summary)
             response_text = str(response)
 
             commands = parse_commands(response_text, team_id, effective_pid)

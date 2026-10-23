@@ -70,17 +70,13 @@ def create_team1_agent(
         max_tokens=5000,
     )
 
-    # Fetch tool definitions inside the context so the connection is active.
-    # Passing the client itself as a ToolProvider causes "client session is
-    # currently running" errors when the invoke handler also wraps the call
-    # in `with mcp_client:` — so we eagerly load the raw schemas here instead.
-    with mcp_client:
-        tools = mcp_client.list_tools_sync()
-
+    # ToolProvider mode: Strands calls MCPClient.load_tools() lazily and
+    # manages the client lifecycle for tool execution. The invoke handler
+    # auto-detects this and skips the outer `with mcp_client:` wrapper.
     agent = Agent(
         model=model,
         system_prompt=system_prompt,
-        tools=tools,
+        tools=[mcp_client],
         session_manager=session_manager,
     )
 

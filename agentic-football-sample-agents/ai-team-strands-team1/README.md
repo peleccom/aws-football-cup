@@ -16,10 +16,12 @@ previous ticks, then call MCP tools when they need deeper analysis.
   ball loose"), (4) situational adjustments (WINNING/LOSING/stamina), and
   (5) hard NEVER constraints — layered on top of memory recall + tool usage
   guidance per position.
-- **Stable tool use:** `team1_agent_base*.py` eagerly loads tool schemas via
-  `list_tools_sync()` inside the MCP context (same as the proven gateway
-  team). `BedrockModel` is pinned to `temperature=0, max_tokens=5000` (the
-  proven gateway-team config from commit 3e73e22) — without it, Nova emits
+- **Stable tool use:** `team1_agent_base*.py` uses `tools=[mcp_client]`
+  (ToolProvider mode) so Strands can actually execute tool calls. The
+  `gateway_invoke_handler.py` auto-detects this mode and skips the outer
+  `with mcp_client:` wrapper (which would cause "client session is currently
+  running" errors). `BedrockModel` is pinned to `temperature=0, max_tokens=5000`
+  (the proven gateway-team config from commit 3e73e22) — without it, Nova emits
   malformed ToolUse sequences and the runtime falls back to rule-based play.
   `MCPClient` is created with `continue_on_error=True` so a transient gateway
   outage degrades to zero tools instead of crashing the runtime.
