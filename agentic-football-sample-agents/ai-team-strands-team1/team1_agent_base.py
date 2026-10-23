@@ -48,19 +48,34 @@ def create_team1_agent(
     position_label: str,
     model_id: str = "us.amazon.nova-micro-v1:0",
 ) -> tuple[Agent, MCPClient]:
-    """Create a Strands Agent with AgentCore Memory + Gateway MCP tools."""
+    """Create a Strands Agent with AgentCore Memory + Gateway MCP tools.
+
+    The MCPClient is passed to the Agent as a ToolProvider (rather than
+    eagerly listing raw MCP tool definitions). Strands then calls
+    MCPClient.load_tools() lazily, which returns properly-wrapped AgentTool
+    objects the model can actually invoke. Passing raw list_tools_sync()
+    output makes Bedrock emit tool calls that Strands cannot execute, so the
+    raw tool-call JSON leaks into the final text response and the command
+    parser falls back to rule-based play.
+    """
 
     session_manager = _create_session_manager(position_label)
-    mcp_client = MCPClient(_create_gateway_transport)
-    model = BedrockModel(model_id=model_id)
-
-    with mcp_client:
-        tools = mcp_client.list_tools_sync()
+    # continue_on_error=True: if the gateway is briefly unreachable the agent
+    # still starts (with zero tools) instead of crashing the runtime.
+    mcp_client = MCPClient(_create_gateway_transport, continue_on_error=True)
+    # temperature=0 + max_tokens=5000: Nova tool-use stability, matching the
+    # proven gateway-team config (commit 3e73e22). Without it, Bedrock emits
+    # malformed ToolUse sequences and falls back to rule-based play.
+    model = BedrockModel(
+        model_id=model_id,
+        temperature=0,
+        max_tokens=5000,
+    )
 
     agent = Agent(
         model=model,
         system_prompt=system_prompt,
-        tools=tools,
+        tools=[mcp_client],  # MCPClient is a ToolProvider — tools load lazily
         session_manager=session_manager,
     )
 
