@@ -10,8 +10,12 @@ previous ticks, then call MCP tools when they need deeper analysis.
   opponent tendencies, prior passes, and its own mistakes across ticks.
 - **Gateway MCP tools:** Agents may call tactical Lambdas (pass calculator, shot
   evaluator, open-space finder, defensive assignments) whenever they decide tools add value.
-- **Balanced+contextual prompts:** Prompts start from the balanced team instructions,
-  then add guidance for memory recall + tool usage per position.
+- **Structured 4-layer prompts:** Each position follows the same skeleton —
+  (1) identity ("Player N on HOME team"), (2) ordered decision priorities with a
+  DEFAULT fallback, (3) phase playbook ("When OPPONENT has ball / WE have ball /
+  ball loose"), (4) situational adjustments (WINNING/LOSING/stamina), and
+  (5) hard NEVER constraints — layered on top of memory recall + tool usage
+  guidance per position.
 
 Available MCP tools:
 - `calculate_pass_options` — Pass success probability based on interception risk
