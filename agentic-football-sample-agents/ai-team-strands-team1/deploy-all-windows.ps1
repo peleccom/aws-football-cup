@@ -483,6 +483,45 @@ if ($execRoles -and $execRoles.Trim()) {
     Write-Host "  `u{26A0}`u{FE0F}  Could not find execution roles - attach AgentCoreGatewayAccess policy manually" -ForegroundColor Yellow
 }
 
+# Attach memory permissions
+if ($execRoles -and $execRoles.Trim()) {
+    $memoryArn = "arn:aws:bedrock-agentcore:$($env:AWS_DEFAULT_REGION):$awsAccountId:memory/$($env:MEMORY_ID)"
+    foreach ($execRoleName in ($execRoles.Trim() -split '\s+')) {
+        $policyDoc = @"
+{
+    "Version": "2012-10-17",
+    "Statement": [{
+        "Effect": "Allow",
+        "Action": [
+        "bedrock-agentcore:ListEvents",
+        "bedrock-agentcore:GetEvent",
+        "bedrock-agentcore:PutEvent",
+        "bedrock-agentcore:UpdateEvent",
+        "bedrock-agentcore:DeleteEvent",
+        "bedrock-agentcore:CreateEvent"
+        ],
+        "Resource": "$memoryArn"
+    }]
+}
+"@
+        $tempPolicyFile = [System.IO.Path]::GetTempFileName()
+        [IO.File]::WriteAllText($tempPolicyFile, $policyDoc, [System.Text.UTF8Encoding]::new($false))
+
+        $ErrorActionPreference = "Continue"
+        aws iam put-role-policy --role-name $execRoleName --policy-name Team1MemoryAccess --policy-document "file://$tempPolicyFile" 2>$null
+        if ($LASTEXITCODE -eq 0) {
+            Write-Host "  `u{2705} Memory permissions attached to: $execRoleName" -ForegroundColor Green
+        } else {
+            Write-Host "  `u{26A0}`u{FE0F}  Failed to attach memory permissions to: $execRoleName" -ForegroundColor Yellow
+        }
+        $ErrorActionPreference = "Stop"
+
+        Remove-Item $tempPolicyFile -ErrorAction SilentlyContinue
+    }
+} else {
+    Write-Host "  `u{26A0}`u{FE0F}  Could not find execution roles - attach memory permissions manually" -ForegroundColor Yellow
+}
+
 # ============================================================
 # Set GATEWAY_URL environment variable on each runtime
 # (agentcore deploy via CDK does not pass environmentVariables from agentcore.json)
@@ -549,8 +588,9 @@ if ($deployExitCode -eq 0) {
     $allRuntimes = aws bedrock-agentcore-control list-agent-runtimes --query "agentRuntimes[].{name:agentRuntimeName,arn:agentRuntimeArn}" --output json --region $env:AWS_DEFAULT_REGION 2>$null | ConvertFrom-Json
     $ErrorActionPreference = "Stop"
     foreach ($agent in $allAgents) {
-        $agentNameClean = ($agent -replace '-', '_') + "_agent"
-        $match = $allRuntimes | Where-Object { $_.name -eq "aiteamgateway_$agentNameClean" }
+        $base = $agent -replace '-', '_'
+        $expectedNames = @("${base}_gateway_agent", "${base}_team1_agent")
+        $match = $allRuntimes | Where-Object { $expectedNames -contains $_.name }
         if ($match) {
             $displayName = $agent.ToUpper() -replace 'AI-',''
             Write-Host "    $($displayName): $($match.arn)" -ForegroundColor White

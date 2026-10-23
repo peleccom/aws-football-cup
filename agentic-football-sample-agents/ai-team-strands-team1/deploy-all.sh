@@ -302,6 +302,36 @@ else
 fi
 echo ""
 
+# ------ Attach memory permissions to execution roles ------
+MEMORY_ARN="arn:aws:bedrock-agentcore:${AWS_DEFAULT_REGION}:${AWS_ACCOUNT_ID}:memory/${MEMORY_ID}"
+echo "Attaching team memory permissions to execution roles..."
+if [ -n "$EXEC_ROLES" ]; then
+  for EXEC_ROLE_NAME in $EXEC_ROLES; do
+    aws iam put-role-policy \
+      --role-name "$EXEC_ROLE_NAME" \
+      --policy-name Team1MemoryAccess \
+      --policy-document "{
+        \"Version\": \"2012-10-17\",
+        \"Statement\": [{
+          \"Effect\": \"Allow\",
+          \"Action\": [
+            \"bedrock-agentcore:ListEvents\",
+            \"bedrock-agentcore:GetEvent\",
+            \"bedrock-agentcore:PutEvent\",
+            \"bedrock-agentcore:UpdateEvent\",
+            \"bedrock-agentcore:DeleteEvent\",
+            \"bedrock-agentcore:CreateEvent\"
+          ],
+          \"Resource\": \"$MEMORY_ARN\"
+        }]
+      }" 2>/dev/null && echo "  ✅ Memory permissions attached to: $EXEC_ROLE_NAME" \
+      || echo "  ⚠️  Failed to attach memory permissions to: $EXEC_ROLE_NAME"
+  done
+else
+  echo "  ⚠️  No execution roles found for memory attachment"
+fi
+echo ""
+
 # ------ Summary ------
 echo "=========================================="
 echo "  Deployment Summary"
@@ -325,7 +355,7 @@ for rt in client.list_agent_runtimes().get('agentRuntimes', []):
     arn = rt.get('agentRuntimeArn')
     if not name or not arn:
         continue
-    if name.startswith('ai_team_strands_team1') or name.startswith('aiteamgateway_') or name.endswith('_team1_agent'):
+    if name.startswith('ai_') and name.endswith(('_gateway_agent', '_team1_agent')):
         print(f"    {name}: {arn}")
 PY
 fi
