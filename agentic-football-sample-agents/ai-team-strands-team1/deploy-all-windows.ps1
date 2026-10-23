@@ -32,6 +32,11 @@ if (-not $env:AWS_DEFAULT_REGION) {
     $env:AWS_DEFAULT_REGION = "us-east-1"
 }
 
+if (-not $env:MEMORY_ID) {
+    Write-Host "ERROR: MEMORY_ID not set. Export the team_memory ID before running (e.g., setx MEMORY_ID mem-xxxxxxxxxxxx)." -ForegroundColor Red
+    exit 1
+}
+
 $GATEWAY_NAME = "afwc-tactical-tools"
 $LAMBDA_PREFIX = "afwc-gateway-tool"
 $LAMBDA_ROLE_NAME = "afwc-gateway-tool-lambda-role"
@@ -382,6 +387,7 @@ $runtimes = $allAgents | ForEach-Object {
       "protocol": "HTTP",
       "environmentVariables": {
         "GATEWAY_URL": "$GATEWAY_URL",
+        "MEMORY_ID": "$($env:MEMORY_ID)",
         "AWS_DEFAULT_REGION": "$($env:AWS_DEFAULT_REGION)"
       }
     }
@@ -482,7 +488,7 @@ if ($execRoles -and $execRoles.Trim()) {
 # (agentcore deploy via CDK does not pass environmentVariables from agentcore.json)
 # ============================================================
 Write-Host ""
-Write-Host "Setting GATEWAY_URL environment variable on deployed runtimes..."
+Write-Host "Setting GATEWAY_URL and MEMORY_ID environment variables on deployed runtimes..."
 
 $runtimePrefix = "aiteamgateway"
 $envVarScript = @"
@@ -491,6 +497,7 @@ client = boto3.client('bedrock-agentcore-control', region_name='$($env:AWS_DEFAU
 runtimes = client.list_agent_runtimes()['agentRuntimes']
 prefix = '$runtimePrefix'
 gateway_url = '$GATEWAY_URL'
+memory_id = '$($env:MEMORY_ID)'
 region = '$($env:AWS_DEFAULT_REGION)'
 updated = 0
 for rt in runtimes:
@@ -503,9 +510,9 @@ for rt in runtimes:
             agentRuntimeArtifact=r['agentRuntimeArtifact'],
             roleArn=r['roleArn'],
             networkConfiguration=r['networkConfiguration'],
-            environmentVariables={'GATEWAY_URL': gateway_url, 'AWS_DEFAULT_REGION': region}
+            environmentVariables={'GATEWAY_URL': gateway_url, 'MEMORY_ID': memory_id, 'AWS_DEFAULT_REGION': region}
         )
-        print(f'  Set GATEWAY_URL on: {name} ({rid})')
+        print(f'  Set env vars on: {name} ({rid})')
         updated += 1
 if updated == 0:
     print('  WARNING: No runtimes found with prefix ' + prefix)
@@ -532,6 +539,7 @@ if ($deployExitCode -eq 0) {
 Write-Host "  Account:  $awsAccountId"
 Write-Host "  Region:   $($env:AWS_DEFAULT_REGION)"
 Write-Host "  Gateway:  $GATEWAY_URL"
+Write-Host "  Memory:   $($env:MEMORY_ID)"
 Write-Host ""
 
 # List Agent ARNs

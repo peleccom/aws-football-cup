@@ -25,6 +25,12 @@ BUILD_DIR="$SCRIPT_DIR/_build"
 AWS_DEFAULT_REGION="${AWS_DEFAULT_REGION:-us-east-1}"
 export AWS_DEFAULT_REGION
 
+if [ -z "$MEMORY_ID" ]; then
+  echo "ERROR: MEMORY_ID not set. Export the ID of the team_memory resource before running this script."
+  echo "Example: export MEMORY_ID=mem-xxxxxxxxxxxx"
+  exit 1
+fi
+
 GATEWAY_NAME="afwc-tactical-tools"
 LAMBDA_PREFIX="afwc-gateway-tool"
 LAMBDA_ROLE_NAME="afwc-gateway-tool-lambda-role"
@@ -255,6 +261,7 @@ for agent in "${AGENTS[@]}"; do
   export UV_PYTHON_PREFERENCE="only-system"
   if (cd "$STAGE" && agentcore deploy --auto-update-on-conflict \
     --env "GATEWAY_URL=$GATEWAY_URL" \
+    --env "MEMORY_ID=$MEMORY_ID" \
     --env "AWS_DEFAULT_REGION=$AWS_DEFAULT_REGION"); then
     echo "  ✅ $agent: DEPLOYED"
     DEPLOYED+=("$agent")
@@ -305,6 +312,23 @@ echo "  Failed:   ${FAILED[*]:-none}"
 echo "  Account:  $AWS_ACCOUNT_ID"
 echo "  Region:   $AWS_DEFAULT_REGION"
 echo "  Gateway:  $GATEWAY_URL"
+echo "  Memory:   $MEMORY_ID"
+if [ ${#DEPLOYED[@]} -gt 0 ]; then
+  echo ""
+  echo "  Agent ARNs:"
+  python3 - "$AWS_DEFAULT_REGION" "$AWS_ACCOUNT_ID" <<'PY'
+import boto3, sys
+region, account = sys.argv[1:3]
+client = boto3.client('bedrock-agentcore-control', region_name=region)
+for rt in client.list_agent_runtimes().get('agentRuntimes', []):
+    name = rt.get('agentRuntimeName')
+    arn = rt.get('agentRuntimeArn')
+    if not name or not arn:
+        continue
+    if name.startswith('ai_team_strands_team1') or name.startswith('aiteamgateway_') or name.endswith('_team1_agent'):
+        print(f"    {name}: {arn}")
+PY
+fi
 echo ""
 
 if [ ${#FAILED[@]} -gt 0 ]; then
