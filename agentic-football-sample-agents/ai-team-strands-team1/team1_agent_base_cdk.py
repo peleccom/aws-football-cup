@@ -78,8 +78,6 @@ def create_team1_agent(
     """
 
     session_manager = _create_session_manager(position_label)
-    # continue_on_error=True: if the gateway is briefly unreachable the agent
-    # still starts (with zero tools) instead of crashing the runtime.
     mcp_client = MCPClient(_create_gateway_transport, continue_on_error=True)
     # temperature=0 + max_tokens=5000: Nova tool-use stability, matching the
     # proven gateway-team config (commit 3e73e22). Without it, Bedrock emits
@@ -90,10 +88,17 @@ def create_team1_agent(
         max_tokens=5000,
     )
 
+    # Fetch tool definitions inside the context so the connection is active.
+    # Passing the client itself as a ToolProvider causes "client session is
+    # currently running" errors when the invoke handler also wraps the call
+    # in `with mcp_client:` — so we eagerly load the raw schemas here instead.
+    with mcp_client:
+        tools = mcp_client.list_tools_sync()
+
     agent = Agent(
         model=model,
         system_prompt=system_prompt,
-        tools=[mcp_client],  # MCPClient is a ToolProvider — tools load lazily
+        tools=tools,
         session_manager=session_manager,
     )
 
