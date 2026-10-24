@@ -1,5 +1,6 @@
 {
   "team_name": "TeamStrandsMemGW",
+  "project_name": "t1",
   "account_id": "YOUR_ACCOUNT_ID",
   "region": "YOUR_REGION",
   "deployment_date": "UPDATE_WITH_DATE",
@@ -7,36 +8,41 @@
     {
       "position": "Goalkeeper",
       "player_id": 0,
-      "runtime_name": "ai_gk_agent",
-      "arn": "arn:aws:bedrock:REGION:ACCOUNT_ID:runtime/ai_gk_agent",
+      "runtime_name": "ai_gk",
+      "runtime_id": "t1_ai_gk-DEPLOYED_SUFFIX",
+      "arn": "arn:aws:bedrock-agentcore:REGION:ACCOUNT_ID:runtime/t1_ai_gk-DEPLOYED_SUFFIX",
       "description": "Goalkeeper with memory and gateway tools"
     },
     {
       "position": "Defender",
       "player_id": 1,
-      "runtime_name": "ai_def_agent",
-      "arn": "arn:aws:bedrock:REGION:ACCOUNT_ID:runtime/ai_def_agent",
+      "runtime_name": "ai_def",
+      "runtime_id": "t1_ai_def-DEPLOYED_SUFFIX",
+      "arn": "arn:aws:bedrock-agentcore:REGION:ACCOUNT_ID:runtime/t1_ai_def-DEPLOYED_SUFFIX",
       "description": "Defender with memory and gateway tools"
     },
     {
       "position": "Midfielder",
       "player_id": 2,
-      "runtime_name": "ai_mid_agent",
-      "arn": "arn:aws:bedrock:REGION:ACCOUNT_ID:runtime/ai_mid_agent",
+      "runtime_name": "ai_mid",
+      "runtime_id": "t1_ai_mid-DEPLOYED_SUFFIX",
+      "arn": "arn:aws:bedrock-agentcore:REGION:ACCOUNT_ID:runtime/t1_ai_mid-DEPLOYED_SUFFIX",
       "description": "Midfielder with memory and gateway tools"
     },
     {
       "position": "Forward 1",
       "player_id": 3,
-      "runtime_name": "ai_fwd1_agent",
-      "arn": "arn:aws:bedrock:REGION:ACCOUNT_ID:runtime/ai_fwd1_agent",
+      "runtime_name": "ai_fwd1",
+      "runtime_id": "t1_ai_fwd1-DEPLOYED_SUFFIX",
+      "arn": "arn:aws:bedrock-agentcore:REGION:ACCOUNT_ID:runtime/t1_ai_fwd1-DEPLOYED_SUFFIX",
       "description": "Forward 1 (left/primary striker) with memory and gateway tools"
     },
     {
       "position": "Forward 2",
       "player_id": 4,
-      "runtime_name": "ai_fwd2_agent",
-      "arn": "arn:aws:bedrock:REGION:ACCOUNT_ID:runtime/ai_fwd2_agent",
+      "runtime_name": "ai_fwd2",
+      "runtime_id": "t1_ai_fwd2-DEPLOYED_SUFFIX",
+      "arn": "arn:aws:bedrock-agentcore:REGION:ACCOUNT_ID:runtime/t1_ai_fwd2-DEPLOYED_SUFFIX",
       "description": "Forward 2 (right/secondary striker) with memory and gateway tools"
     }
   ],
@@ -48,6 +54,9 @@
     },
     "gateway": {
       "name": "tactical-tools",
+      "gateway_id": "tt-DEPLOYED_SUFFIX",
+      "gateway_arn": "arn:aws:bedrock-agentcore:REGION:ACCOUNT_ID:gateway/tt-DEPLOYED_SUFFIX",
+      "gateway_url": "https://tt-DEPLOYED_SUFFIX.gateway.bedrock-agentcore.REGION.amazonaws.com/mcp",
       "env_var": "AGENTCORE_GATEWAY_TACTICAL_TOOLS_URL",
       "tools": [
         "calculate_pass_options",

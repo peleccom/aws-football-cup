@@ -1,15 +1,15 @@
 {
   "$schema": "https://schema.agentcore.aws.dev/v1/agentcore.json",
-  "name": "TeamStrandsMemGW",
+  "name": "t1",
   "version": 1,
   "managedBy": "CDK",
   "tags": {
     "agentcore:created-by": "agentcore-cli",
-    "agentcore:project-name": "TeamStrandsMemGW"
+    "agentcore:project-name": "t1"
   },
   "runtimes": [
     {
-      "name": "ai_gk_agent",
+      "name": "ai_gk",
       "build": "CodeZip",
       "entrypoint": "src/main.py",
       "codeLocation": "ai-gk/",
@@ -18,7 +18,7 @@
       "protocol": "HTTP"
     },
     {
-      "name": "ai_def_agent",
+      "name": "ai_def",
       "build": "CodeZip",
       "entrypoint": "src/main.py",
       "codeLocation": "ai-def/",
@@ -27,7 +27,7 @@
       "protocol": "HTTP"
     },
     {
-      "name": "ai_mid_agent",
+      "name": "ai_mid",
       "build": "CodeZip",
       "entrypoint": "src/main.py",
       "codeLocation": "ai-mid/",
@@ -36,7 +36,7 @@
       "protocol": "HTTP"
     },
     {
-      "name": "ai_fwd1_agent",
+      "name": "ai_fwd1",
       "build": "CodeZip",
       "entrypoint": "src/main.py",
       "codeLocation": "ai-fwd1/",
@@ -45,7 +45,7 @@
       "protocol": "HTTP"
     },
     {
-      "name": "ai_fwd2_agent",
+      "name": "ai_fwd2",
       "build": "CodeZip",
       "entrypoint": "src/main.py",
       "codeLocation": "ai-fwd2/",
@@ -67,6 +67,7 @@
   "agentCoreGateways": [
     {
       "name": "tactical-tools",
+      "resourceName": "tt",
       "description": "Tactical analysis MCP tools for the AI football team",
       "authorizerType": "NONE",
       "protocolType": "MCP",
