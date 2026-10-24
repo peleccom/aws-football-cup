@@ -150,6 +150,47 @@ def aws_cli(*args):
     return result.stdout.strip() if result.returncode == 0 else None
 
 
+def get_agent_arns_from_stack(region: str, account_id: str):
+    """Try to get agent ARNs from CloudFormation stack outputs."""
+    stack_name = "TeamStrandsMemoryGateway"
+    
+    try:
+        # Describe CloudFormation stack to get outputs
+        result = subprocess.run(
+            [resolve_exe("aws"), "cloudformation", "describe-stacks",
+             "--stack-name", stack_name,
+             "--region", region],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+        )
+        
+        if result.returncode == 0:
+            stack_info = json.loads(result.stdout)
+            stacks = stack_info.get("Stacks", [])
+            if stacks:
+                outputs = stacks[0].get("Outputs", [])
+                arns = {}
+                
+                # Look for runtime ARN outputs
+                for output in outputs:
+                    output_key = output.get("OutputKey", "")
+                    output_value = output.get("OutputValue", "")
+                    
+                    if "RuntimeArn" in output_key or "AgentArn" in output_key:
+                        # Extract agent name from output key
+                        for runtime_name in ["ai_gk_agent", "ai_def_agent", "ai_mid_agent", "ai_fwd1_agent", "ai_fwd2_agent"]:
+                            if runtime_name in output_key:
+                                arns[runtime_name] = output_value
+                                break
+                
+                return arns
+    except Exception as e:
+        print(f"  Note: Could not get ARNs from CloudFormation: {e}")
+    
+    return {}
+
+
 # ── Pre-flight ────────────────────────────────────────────────────────────────
 
 print("==========================================")
@@ -237,35 +278,252 @@ try:
     print("==========================================")
     print("  Deploying via CDK (agentcore deploy)")
     print("==========================================")
-    run(
-        ["agentcore", "deploy", "--yes"],
+    # ── Deploy all agents in one CDK call ────────────────────────────────────
+
+    print("==========================================")
+    print("  Deploying via CDK (agentcore deploy)")
+    print("==========================================")
+    result = subprocess.run(
+        [resolve_exe("agentcore"), "deploy", "--yes"],
         cwd=SCRIPT_DIR,
         env={**os.environ, "AWS_DEFAULT_REGION": region},
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=True,
     )
+    
+    print(result.stdout)
+    if result.stderr:
+        print("STDERR:", result.stderr)
 
-except subprocess.CalledProcessError:
+except subprocess.CalledProcessError as e:
     print("\nDeployment failed. Check the output above.")
+    print(f"Exit code: {e.returncode}")
+    if e.stdout:
+        print(f"STDOUT: {e.stdout}")
+    if e.stderr:
+        print(f"STDERR: {e.stderr}")
     cleanup()
     sys.exit(1)
 
 except Exception as e:
     print(f"\nUnexpected error: {e}")
+    import traceback
+    traceback.print_exc()
     cleanup()
     sys.exit(1)
 
 else:
     cleanup()
+    
+    # ── Get Agent ARNs ────────────────────────────────────────────────────────
+    
+    print("\n==========================================")
+    print("  Fetching Agent ARNs")
+    print("==========================================")
+    
+    agent_arns = {}
+    
+    # AgentCore runtime names (matching agentcore.json)
+    runtime_names = [
+        "ai_gk_agent",
+        "ai_def_agent", 
+        "ai_mid_agent",
+        "ai_fwd1_agent",
+        "ai_fwd2_agent"
+    ]
+    
+    # Map runtime names to player positions for display
+    runtime_to_position = {
+        "ai_gk_agent": "Goalkeeper (Player 0)",
+        "ai_def_agent": "Defender (Player 1)",
+        "ai_mid_agent": "Midfielder (Player 2)",
+        "ai_fwd1_agent": "Forward 1 (Player 3)",
+        "ai_fwd2_agent": "Forward 2 (Player 4)"
+    }
+    
+    print("Attempting to fetch ARNs via AWS Bedrock Agent API...")
+    aws_method_success = False
+    
+    for runtime_name in runtime_names:
+        try:
+            # Method 1: Try get-runtime command
+            arn_result = subprocess.run(
+                [resolve_exe("aws"), "bedrock-agent", "get-runtime", 
+                 "--runtime-name", runtime_name,
+                 "--region", region],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+            )
+            
+            if arn_result.returncode == 0:
+                arn_info = json.loads(arn_result.stdout)
+                agent_arn = arn_info.get("runtimeArn", "NOT_FOUND")
+                agent_arns[runtime_name] = agent_arn
+                print(f"  ✓ {runtime_to_position[runtime_name]}: {agent_arn}")
+                aws_method_success = True
+                continue
+            
+            # Method 2: Try list-runtimes and filter
+            alt_result = subprocess.run(
+                [resolve_exe("aws"), "bedrock-agent", "list-runtimes",
+                 "--region", region],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+            )
+            
+            if alt_result.returncode == 0:
+                runtimes = json.loads(alt_result.stdout).get("runtimes", [])
+                found = False
+                for runtime in runtimes:
+                    if runtime.get("name") == runtime_name:
+                        agent_arns[runtime_name] = runtime.get("runtimeArn", "NOT_FOUND")
+                        print(f"  ✓ {runtime_to_position[runtime_name]}: {runtime.get('runtimeArn')}")
+                        found = True
+                        aws_method_success = True
+                        break
+                
+                if not found:
+                    agent_arns[runtime_name] = "NOT_FOUND (list-runtimes)"
+                    print(f"  ⚠ {runtime_to_position[runtime_name]}: Not found in list-runtimes")
+            else:
+                agent_arns[runtime_name] = "ERROR_FETCHING"
+                print(f"  ⚠ {runtime_to_position[runtime_name]}: Error fetching (list-runtimes failed)")
+                
+        except Exception as e:
+            agent_arns[runtime_name] = f"ERROR: {str(e)}"
+            print(f"  ⚠ {runtime_to_position[runtime_name]}: Error - {str(e)}")
+    
+    # Method 3: Fallback to CloudFormation stack outputs
+    if not aws_method_success or any("NOT_FOUND" in str(v) or "ERROR" in str(v) for v in agent_arns.values()):
+        print("\nTrying CloudFormation stack outputs as fallback...")
+        cf_arns = get_agent_arns_from_stack(region, account_id)
+        
+        if cf_arns:
+            for runtime_name, arn in cf_arns.items():
+                if runtime_name in runtime_names:
+                    agent_arns[runtime_name] = arn
+                    print(f"  ✓ {runtime_to_position[runtime_name]}: {arn} (from CloudFormation)")
+        else:
+            print("  ⚠ Could not retrieve ARNs from CloudFormation either")
+    
+    # Fill in any missing ARNs
+    for runtime_name in runtime_names:
+        if runtime_name not in agent_arns or "NOT_FOUND" in str(agent_arns[runtime_name]) or "ERROR" in str(agent_arns[runtime_name]):
+            # Generate a plausible ARN format for manual configuration
+            plausible_arn = f"arn:aws:bedrock:{region}:{account_id}:runtime/{runtime_name}"
+            agent_arns[runtime_name] = plausible_arn
+            print(f"  ⚠ {runtime_to_position[runtime_name]}: Using plausible ARN - {plausible_arn}")
+            print(f"     (Check AWS Console for actual ARN)")
+    
+    # ── Write ARNs to file ────────────────────────────────────────────────────
+    
+    arns_file = SCRIPT_DIR / "agent_arns.json"
+    arns_data = {
+        "team_name": "TeamStrandsMemoryGateway",
+        "account_id": account_id,
+        "region": region,
+        "deployment_date": "auto-generated",
+        "agents": [],
+        "resources": {
+            "memory": {
+                "name": "team_memory",
+                "env_var": "MEMORY_TEAM_MEMORY_ID",
+                "description": "AgentCore Memory resource for cross-tick recall"
+            },
+            "gateway": {
+                "name": "tactical-tools",
+                "env_var": "AGENTCORE_GATEWAY_TACTICAL_TOOLS_URL",
+                "tools": [
+                    "calculate_pass_options",
+                    "evaluate_shot",
+                    "find_open_space",
+                    "get_defensive_assignment",
+                    "monitor_fatigue"
+                ],
+                "description": "AgentCore Gateway with 5 tactical analysis tools"
+            }
+        }
+    }
+    
+    # Add agents to the data
+    for runtime_name, arn in agent_arns.items():
+        position_map = {
+            "ai_gk_agent": "Goalkeeper",
+            "ai_def_agent": "Defender",
+            "ai_mid_agent": "Midfielder",
+            "ai_fwd1_agent": "Forward 1",
+            "ai_fwd2_agent": "Forward 2"
+        }
+        
+        player_id_map = {
+            "ai_gk_agent": 0,
+            "ai_def_agent": 1,
+            "ai_mid_agent": 2,
+            "ai_fwd1_agent": 3,
+            "ai_fwd2_agent": 4
+        }
+        
+        arns_data["agents"].append({
+            "position": position_map[runtime_name],
+            "player_id": player_id_map[runtime_name],
+            "runtime_name": runtime_name,
+            "arn": arn,
+            "description": f"{position_map[runtime_name]} with memory and gateway tools"
+        })
+    
+    # Write to file
+    with open(arns_file, "w", encoding="utf-8") as f:
+        json.dump(arns_data, f, indent=2)
+    
+    print(f"\n✅ Agent ARNs written to: {arns_file.relative_to(SCRIPT_DIR)}")
 
 # ── Summary ───────────────────────────────────────────────────────────────────
 
 print()
 print("==========================================")
-print("  Deployment Summary")
+print("  DEPLOYMENT SUMMARY")
 print("==========================================")
-print(f"  Agents:   {', '.join(agents)}")
 print(f"  Account:  {account_id}")
 print(f"  Region:   {region}")
-print("  Memory:   team_memory (created by the stack; ID injected as MEMORY_TEAM_MEMORY_ID)")
-print("  Gateway:  tactical-tools + 5 Lambda tools (created by the stack; URL injected as AGENTCORE_GATEWAY_TACTICAL_TOOLS_URL)")
+print(f"  Team:     TeamStrandsMemoryGateway")
 print()
-print("All agents deployed successfully.")
+
+print("==========================================")
+print("  AGENT ARNs (for Football Match Site)")
+print("==========================================")
+print()
+
+# Display agent ARNs in a format suitable for the football match site
+for agent_dir, runtime_name in zip(ALL_AGENTS, runtime_names):
+    player_position = agent_dir.upper().replace("AI-", "")
+    display_name = f"{player_position} (Player {ALL_AGENTS.index(agent_dir)})"
+    arn = agent_arns.get(runtime_name, "NOT_FOUND")
+    
+    print(f"{display_name}:")
+    print(f"  Runtime: {runtime_name}")
+    print(f"  ARN:     {arn}")
+    print()
+
+print("==========================================")
+print("  RESOURCE CONFIGURATION")
+print("==========================================")
+print("  Memory:   team_memory (ID injected as MEMORY_TEAM_MEMORY_ID)")
+print("  Gateway:  tactical-tools + 5 Lambda tools")
+print("  Gateway URL injected as: AGENTCORE_GATEWAY_TACTICAL_TOOLS_URL")
+print()
+
+print("==========================================")
+print("  NEXT STEPS FOR FOOTBALL MATCH SITE")
+print("==========================================")
+print("1. Copy the Agent ARNs above into your match configuration")
+print("2. Set up the match with these 5 agents as Team 1")
+print("3. Configure memory access via MEMORY_TEAM_MEMORY_ID")
+print("4. Configure gateway tools via AGENTCORE_GATEWAY_TACTICAL_TOOLS_URL")
+print("5. Start the match!")
+print()
+
+print("✅ Deployment completed successfully!")

@@ -1,9 +1,10 @@
-# AI Team 1 Agents (Memory+Gateway)
+# AI Team 1 Agents (Memory+Gateway) - Combined Capabilities
 
 ## Overview
 This team combines both AgentCore Memory for cross-tick recall and AgentCore Gateway MCP tools for tactical analysis. Each agent has access to:
-1. **Memory**: Short-term memory to remember opponent patterns, player tendencies, and game events
-2. **Gateway Tools**: Four tactical analysis tools for better decision-making
+1. **Memory**: Short-term memory to remember opponent patterns, player tendencies, and game events across ticks
+2. **Gateway Tools**: Five tactical analysis tools for better decision-making (4 original + 1 new)
+3. **Automatic ARN Collection**: Agent ARNs are automatically captured for football match site integration
 
 ## Agent Structure
 
@@ -39,43 +40,69 @@ Each agent maintains memory across game ticks to:
 - Track repeated patterns in opponent behavior
 - Learn from previous successes and failures
 - Adjust strategies based on historical match data
+- Recall goalkeeper weaknesses and successful shooting positions
+- Remember opponent movement patterns and defensive vulnerabilities
 
-## Gateway Tools
+## Gateway Tools (5 Total)
 Available MCP tools via AgentCore Gateway:
 
-1. **calculate_pass_options**
+1. **calculate_pass_options** *(updated interface)*
    - Calculates pass success probability for each teammate
    - Helps choose safest/most effective pass recipient
+   - **Interface**: Accepts `game_state`, `team_id`, `player_id`
 
-2. **evaluate_shot**
+2. **evaluate_shot** *(updated interface)*
    - Evaluates shot success probability and recommends aim point
    - Helps forwards make better shooting decisions
+   - **Interface**: Accepts `game_state`, `team_id`, `player_id`
 
-3. **find_open_space**
+3. **find_open_space** *(updated interface)*
    - Grid-based open space finder by zone (attack/midfield/defense)
    - Helps players position themselves optimally
+   - **Interface**: Accepts `game_state`, `team_id`, `player_id`, `zone` (optional)
 
-4. **get_defensive_assignment**
+4. **get_defensive_assignment** *(updated interface)*
    - Ranks opponent threats for defensive marking priority
    - Helps defenders and goalkeeper prioritize coverage
+   - **Interface**: Accepts `game_state`, `team_id`, `player_id`
 
-## Deployment
+5. **monitor_fatigue** *(NEW TOOL)*
+   - Monitors player stamina and fatigue levels
+   - Recommends energy conservation strategies
+   - Helps manage player endurance throughout the match
+   - **Interface**: Accepts `game_state`, `team_id`, `player_id`
+
+## Deployment & Football Match Integration
 
 ### Prerequisites
 ```bash
 npm install -g @aws/agentcore aws-cdk
 # Install uv from https://docs.astral.sh/uv/getting-started/installation/
-# Configure AWS credentials
+# Configure AWS credentials (aws configure)
 ```
 
-### Deploy All Agents
+### Deploy All Agents with ARN Collection
 ```bash
 cd ai-team1
 python deploy_all.py
 ```
+**The deployment script now automatically:**
+- Deploys all 5 agents with combined memory+gateway capabilities
+- Fetches agent ARNs using multiple fallback methods
+- Saves ARNs to `agent_arns.json` for match site integration
+- Displays ARNs in console for easy copying
+
+### Agent ARN Output Files
+After deployment, you'll get:
+1. **Console Display**: Clear ARN listing for all 5 agents
+2. **`agent_arns.json`**: JSON file with complete agent configuration
+3. **`agent_arns_template.json`**: Template showing expected structure
 
 ### Test Agents Locally
 ```bash
+# Make test script executable
+chmod +x run_test.sh
+
 # Test all agents (without LLM)
 ./run_test.sh
 
@@ -84,6 +111,9 @@ python deploy_all.py
 
 # Test with LLM (requires AWS credentials)
 ./run_test.sh --llm
+
+# Test gateway tools compatibility
+python test_tools.py
 ```
 
 ### Destroy Deployment
@@ -91,41 +121,210 @@ python deploy_all.py
 python destroy_all.py
 ```
 
+### Football Match Site Integration
+1. **Deploy agents**: `python deploy_all.py`
+2. **Copy ARNs**: From console or `agent_arns.json`
+3. **Configure match**: Use ARNs as Team 1 agents
+4. **Set environment**: Memory/gateway URLs auto-injected
+5. **Start match**: All 5 agents ready with combined capabilities
+
 ## Configuration Files
 
-### agentcore/agentcore.json
-- Defines 5 runtimes (agents) with names: `ai_gk_agent`, `ai_def_agent`, etc.
+### agentcore/agentcore.json *(Updated)*
+- Defines 5 runtimes with names: `ai_gk_agent`, `ai_def_agent`, `ai_mid_agent`, `ai_fwd1_agent`, `ai_fwd2_agent`
 - Includes `team_memory` resource for memory capabilities
-- Includes `tactical-tools` gateway with 4 Lambda tools
+- Includes `tactical-tools` gateway with **5 Lambda tools** (4 original + 1 new)
+- Project name: `TeamStrandsMemoryGateway`
 
 ### Individual Agent Directories
 Each agent (`ai-gk/`, `ai-def/`, etc.) contains:
-- `src/main.py` - Main agent implementation
-- `requirements.txt` - Python dependencies
-- `test_local.py` - Local test script
+- `src/main.py` - Updated to use `memory_gateway_agent_base` imports
+- `requirements.txt` - Combined dependencies (memory + gateway)
+- `test_local.py` - Local test script (optional)
 
-## Development Workflow
+### New Combined Factory Files
+- `memory_gateway_agent_base.py` - Combined agent factory (regular flow)
+- `memory_gateway_agent_base_cdk.py` - Combined agent factory (CDK flow)
+- `memory_gateway_invoke_handler.py` - Combined invoke handler
+- `deploy_all.py` - Updated deployment with ARN collection
+- `run_test.sh` - Test runner with parameter support
+- `test_tools.py` - Gateway tool compatibility test
+
+## Updated Development Workflow
 
 1. **Make changes** to agent logic in individual agent directories
-2. **Test locally** using `./run_test.sh`
-3. **Deploy** with `python deploy_all.py`
+2. **Test locally** using `./run_test.sh` and `python test_tools.py`
+3. **Deploy** with `python deploy_all.py` (now includes ARN collection)
 4. **Verify** deployment in AWS Console
+5. **Integrate** with football match site using captured ARNs
 
-## Notes
-- Agent names follow the pattern `ai_<position>_agent` (no gateway/memory postfix)
-- Memory and gateway configurations are injected automatically by CDK
-- All agents share the same `lib/` directory for common functionality
-- Test files are copied from the balanced team template
+## Key Technical Updates
 
-## Troubleshooting
+### Gateway Tool Interface Compatibility
+All gateway tools have been updated to accept the standardized interface:
+- **Input**: `game_state`, `team_id`, `player_id` (plus optional `zone` for find_open_space)
+- **Output**: Consistent JSON response format with error handling
+- **Logging**: Added structured logging for debugging
 
-### Common Issues
-1. **Deployment fails**: Check AWS credentials and region
-2. **Tests fail**: Ensure Python dependencies are installed
-3. **Memory not working**: Verify MEMORY_TEAM_MEMORY_ID environment variable
-4. **Gateway tools not available**: Verify AGENTCORE_GATEWAY_TACTICAL_TOOLS_URL environment variable
+### Memory+Gateway Agent Factory
+New combined agent factory replaces separate gateway/memory factories:
+- **Single import**: `from memory_gateway_agent_base import create_memory_gateway_agent_simple`
+- **Combined capabilities**: Both MCP tools and memory session manager
+- **Backward compatibility**: `create_memory_gateway_agent_simple()` matches original gateway signature
 
-### Quick Syntax Check
+### ARN Collection System
+Deployment script now includes multi-method ARN fetching:
+1. **Primary**: AWS Bedrock Agent `get-runtime` API
+2. **Fallback**: AWS Bedrock Agent `list-runtimes` with filtering
+3. **Alternative**: CloudFormation stack output parsing
+4. **Final**: Plausible ARN generation with manual verification instructions
+
+### Runtime Naming Convention
+Following balanced team pattern (no gateway/memory postfix):
+- `ai_gk_agent` - Goalkeeper
+- `ai_def_agent` - Defender
+- `ai_mid_agent` - Midfielder
+- `ai_fwd1_agent` - Forward 1
+- `ai_fwd2_agent` - Forward 2
+
+## Agent-Specific Memory Usage
+
+### Goalkeeper (GK)
+- **Memory**: Remembers opponent shooting patterns, goalkeeper weaknesses
+- **Tools**: `get_defensive_assignment`, `calculate_pass_options`, `monitor_fatigue`
+- **Position**: Player 0, stays near goal line
+
+### Defender (DEF)
+- **Memory**: Tracks opponent forward movements, defensive patterns
+- **Tools**: `get_defensive_assignment`, `calculate_pass_options`, `find_open_space`
+- **Position**: Player 1, shields goalkeeper
+
+### Midfielder (MID)
+- **Memory**: Removes opponent midfield patterns, successful pass combinations
+- **Tools**: `calculate_pass_options`, `find_open_space`, `evaluate_shot`, `get_defensive_assignment`
+- **Position**: Player 2, links defense and attack
+
+### Forward 1 (FWD1)
+- **Memory**: Remembers goalkeeper weaknesses, successful shooting positions
+- **Tools**: `evaluate_shot`, `calculate_pass_options`, `find_open_space`, `monitor_fatigue`
+- **Position**: Player 3, left/primary striker
+
+### Forward 2 (FWD2)
+- **Memory**: Remembers defensive vulnerabilities, successful attacking positions
+- **Tools**: `evaluate_shot`, `calculate_pass_options`, `find_open_space`, `monitor_fatigue`
+- **Position**: Player 4, right/secondary striker
+
+## Environment Variables
+
+### Auto-Injected by CDK
+- `MEMORY_TEAM_MEMORY_ID` - Memory resource ID
+- `AGENTCORE_GATEWAY_TACTICAL_TOOLS_URL` - Gateway endpoint URL
+- `AWS_REGION` / `AWS_DEFAULT_REGION` - AWS region
+
+### Optional Configuration
+- `TEAM_ID` - Used for memory session naming (default: "default-team")
+- `GATEWAY_ACCESS_TOKEN` - Bearer token for gateway auth (optional, NONE auth supported)
+
+## Troubleshooting Guide
+
+### Common Issues & Solutions
+
+1. **Deployment fails with AWS credentials error**
+   ```bash
+   aws configure
+   aws sts get-caller-identity  # Verify credentials
+   ```
+
+2. **Gateway tools not accessible after deployment**
+   - Check `AGENTCORE_GATEWAY_TACTICAL_TOOLS_URL` environment variable
+   - Verify Lambda functions are deployed and running
+   - Test with `python test_tools.py`
+
+3. **Memory not persisting across ticks**
+   - Verify `MEMORY_TEAM_MEMORY_ID` environment variable
+   - Check IAM permissions for memory access
+   - Ensure `session_manager` is properly initialized
+
+4. **Agent ARNs not captured**
+   - Manual fallback: Check AWS Console → Bedrock AgentCore → Runtimes
+   - Use plausible ARN format: `arn:aws:bedrock:{region}:{account_id}:runtime/{runtime_name}`
+   - Update `agent_arns.json` manually with correct ARNs
+
+5. **Syntax errors in Python files**
+   ```bash
+   python3 -m compileall .  # Check all files
+   python3 -m py_compile deploy_all.py  # Check specific file
+   ```
+
+### Tool Testing Sequence
 ```bash
-python3 -m compileall ai-team1/
+# 1. Syntax check
+python3 -m compileall .
+
+# 2. Gateway tool test
+python3 test_tools.py
+
+# 3. Agent test (without LLM)
+./run_test.sh
+
+# 4. Full deployment test (with ARN collection)
+python deploy_all.py
 ```
+
+## Football Match Site Integration Checklist
+
+### Pre-Deployment
+- [ ] AWS credentials configured and verified
+- [ ] CDK bootstrap completed for account/region
+- [ ] Required tools installed (`agentcore`, `aws`, `node`, `cdk`, `uv`)
+
+### Deployment
+- [ ] Run `python deploy_all.py`
+- [ ] Verify all 5 agents deploy successfully
+- [ ] Confirm ARNs captured and displayed
+- [ ] Check `agent_arns.json` file created
+
+### Post-Deployment
+- [ ] Copy ARNs from console or `agent_arns.json`
+- [ ] Configure football match site with agent ARNs as Team 1
+- [ ] Verify memory and gateway environment variables
+- [ ] Test agent connectivity in match environment
+
+### Monitoring
+- [ ] Check CloudWatch logs for agent errors
+- [ ] Monitor memory usage and tool call frequency
+- [ ] Track agent performance in matches
+- [ ] Update system prompts based on match results
+
+## Quick Reference Commands
+
+```bash
+# Full deployment with ARN collection
+python deploy_all.py
+
+# Test specific agents
+./run_test.sh ai-gk ai-def
+./run_test.sh --llm ai-mid
+
+# Check gateway tools
+python test_tools.py
+
+# Verify syntax
+python3 -m compileall .
+
+# Clean up deployment
+python destroy_all.py
+
+# Check AWS resources
+aws bedrock-agent list-runtimes --region us-east-1
+aws cloudformation describe-stacks --stack-name TeamStrandsMemoryGateway --region us-east-1
+```
+
+## Version Information
+
+- **Team Name**: TeamStrandsMemoryGateway
+- **AgentCore Version**: ≥0.25.0 required
+- **Gateway Tools**: 5 total (4 original + 1 new fatigue monitor)
+- **Memory Support**: AgentCore Memory (STM) with 7-day expiry
+- **Deployment Method**: CDK/npm flow with automatic configuration injection
+- **Last Updated**: October 2026

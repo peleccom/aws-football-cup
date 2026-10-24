@@ -40,6 +40,18 @@ npm install -g @aws/agentcore aws-cdk
 # Configure AWS credentials
 ```
 
+### Verify Setup
+```bash
+# Check syntax
+python3 -m compileall .
+
+# Test gateway tools
+python3 test_tools.py
+
+# Make test script executable
+chmod +x run_test.sh
+```
+
 ### Deploy
 ```bash
 python deploy_all.py
@@ -47,19 +59,37 @@ python deploy_all.py
 
 ### Test
 ```bash
-# Make test script executable
-chmod +x run_test.sh
+# Test all agents (without LLM)
+./run_test.sh
 
-# Run tests
-./run_test.sh                 # Basic tests
-./run_test.sh --llm           # Tests with LLM (needs AWS creds)
-./run_test.sh ai-gk ai-def    # Test specific agents
+# Test specific agents
+./run_test.sh ai-gk ai-def
+
+# Test with LLM (requires AWS credentials)
+./run_test.sh --llm
 ```
 
 ### Destroy
 ```bash
 python destroy_all.py
 ```
+
+### Verify Deployment
+After deployment, check:
+1. Agents are running in AWS Bedrock AgentCore console
+2. Memory resource `team_memory` is created
+3. Gateway `tactical-tools` with 5 Lambda functions is active
+4. Each agent can access both memory and gateway tools
+5. Agent ARNs are saved to `agent_arns.json` for football match site integration
+
+### Agent ARNs for Football Match Site
+The deployment script automatically:
+1. Fetches ARNs for all 5 agents
+2. Displays them in a clear format
+3. Saves them to `agent_arns.json`
+4. Provides template file `agent_arns_template.json`
+
+Use the ARNs to configure the agents in your football match site.
 
 ## Project Structure
 

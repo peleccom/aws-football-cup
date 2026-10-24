@@ -53,7 +53,7 @@ print("==========================================")
 print("  AI Team (Gateway) — Destroy Agents")
 print("==========================================\n")
 
-# Remove each agent from the project config
+# Remove each agent from the project config 
 for agent in agents:
     name = AGENT_NAMES.get(agent)
     if not name:

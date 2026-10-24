@@ -1,0 +1,70 @@
+{
+  "team_name": "TeamStrandsMemoryGateway",
+  "account_id": "YOUR_ACCOUNT_ID",
+  "region": "YOUR_REGION",
+  "deployment_date": "UPDATE_WITH_DATE",
+  "agents": [
+    {
+      "position": "Goalkeeper",
+      "player_id": 0,
+      "runtime_name": "ai_gk_agent",
+      "arn": "arn:aws:bedrock:REGION:ACCOUNT_ID:runtime/ai_gk_agent",
+      "description": "Goalkeeper with memory and gateway tools"
+    },
+    {
+      "position": "Defender",
+      "player_id": 1,
+      "runtime_name": "ai_def_agent",
+      "arn": "arn:aws:bedrock:REGION:ACCOUNT_ID:runtime/ai_def_agent",
+      "description": "Defender with memory and gateway tools"
+    },
+    {
+      "position": "Midfielder",
+      "player_id": 2,
+      "runtime_name": "ai_mid_agent",
+      "arn": "arn:aws:bedrock:REGION:ACCOUNT_ID:runtime/ai_mid_agent",
+      "description": "Midfielder with memory and gateway tools"
+    },
+    {
+      "position": "Forward 1",
+      "player_id": 3,
+      "runtime_name": "ai_fwd1_agent",
+      "arn": "arn:aws:bedrock:REGION:ACCOUNT_ID:runtime/ai_fwd1_agent",
+      "description": "Forward 1 (left/primary striker) with memory and gateway tools"
+    },
+    {
+      "position": "Forward 2",
+      "player_id": 4,
+      "runtime_name": "ai_fwd2_agent",
+      "arn": "arn:aws:bedrock:REGION:ACCOUNT_ID:runtime/ai_fwd2_agent",
+      "description": "Forward 2 (right/secondary striker) with memory and gateway tools"
+    }
+  ],
+  "resources": {
+    "memory": {
+      "name": "team_memory",
+      "env_var": "MEMORY_TEAM_MEMORY_ID",
+      "description": "AgentCore Memory resource for cross-tick recall"
+    },
+    "gateway": {
+      "name": "tactical-tools",
+      "env_var": "AGENTCORE_GATEWAY_TACTICAL_TOOLS_URL",
+      "tools": [
+        "calculate_pass_options",
+        "evaluate_shot",
+        "find_open_space",
+        "get_defensive_assignment",
+        "monitor_fatigue"
+      ],
+      "description": "AgentCore Gateway with 5 tactical analysis tools"
+    }
+  },
+  "football_match_config": {
+    "instructions": "Copy the ARNs above into your match configuration. Each agent controls exactly one player position.",
+    "team_setup": "Use these 5 agents as Team 1 in your football match",
+    "environment_variables": [
+      "MEMORY_TEAM_MEMORY_ID - Injected automatically by CDK",
+      "AGENTCORE_GATEWAY_TACTICAL_TOOLS_URL - Injected automatically by CDK"
+    ]
+  }
+}
