@@ -92,12 +92,28 @@ def create_gateway_invoke_handler(
 
             commands = parse_commands(response_text, team_id, effective_pid)
 
-            if commands:
-                log.info(f"LLM+tools returned {len(commands)} commands: "
-                         f"{[c.get('commandType') for c in commands]}")
-                yield json.dumps(commands)
+            # Filter out MCP tool names that leaked into the response as text.
+            # The LLM sometimes emits `{"commandType":"calculate_pass_options",...}`
+            # instead of using the proper ToolUse API — those are not valid game
+            # commands and must be replaced with fallback behavior.
+            valid_commands = [
+                c for c in commands
+                if c.get("commandType") not in {
+                    "calculate_pass_options", "evaluate_shot",
+                    "find_open_space", "get_defensive_assignment",
+                }
+            ]
+
+            if valid_commands:
+                log.info(f"LLM+tools returned {len(valid_commands)} commands: "
+                         f"{[c.get('commandType') for c in valid_commands]}")
+                yield json.dumps(valid_commands)
             else:
-                log.warn(f"LLM parse failed, using fallback. Response: {response_text[:200]}")
+                if commands:  # We parsed something, but it was all tool names
+                    log.warn(f"LLM returned tool names as commands, using fallback. "
+                             f"Response: {response_text[:200]}")
+                else:
+                    log.warn(f"LLM parse failed, using fallback. Response: {response_text[:200]}")
                 commands = fallback_fn(game_state, team_id, effective_pid)
                 yield json.dumps(commands)
 

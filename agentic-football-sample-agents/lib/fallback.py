@@ -104,24 +104,26 @@ MID_CONFIG = FallbackConfig(
 )
 
 FWD1_CONFIG = FallbackConfig(
-    possession_action="SHOOT_OR_ADVANCE",
+    possession_action="SHOOT_OR_PASS",
+    shoot_threshold=25.0,
+    shoot_aim="TR", shoot_power=0.9,
     advance_x_factor=0.6, advance_y=-8, advance_sprint=True,
     support_x_factor=0.5, support_y=-10, support_sprint=True,
     default_x_factor=0.4, default_x_ref="opp_goal", default_y=-8,
     press_distance=20.0, press_intensity=0.7,
-    shoot_aim="TR", shoot_power=0.9,
     default_stance=1,
     last_resort_command_type="PRESS_BALL", last_resort_params={"intensity": 0.6},
     last_resort_duration=3,
 )
 
 FWD2_CONFIG = FallbackConfig(
-    possession_action="SHOOT_OR_ADVANCE",
+    possession_action="SHOOT_OR_PASS",
+    shoot_threshold=25.0,
+    shoot_aim="BL", shoot_power=0.9,
     advance_x_factor=0.6, advance_y=8, advance_sprint=True,
     support_x_factor=0.5, support_y=10, support_sprint=True,
     default_x_factor=0.4, default_x_ref="opp_goal", default_y=8,
     press_distance=20.0, press_intensity=0.7,
-    shoot_aim="BL", shoot_power=0.9,
     default_stance=1,
     last_resort_command_type="PRESS_BALL", last_resort_params={"intensity": 0.6},
     last_resort_duration=3,
@@ -231,7 +233,9 @@ def _on_ball(cfg, game_state, players, team_id, my_player_id, pos, my_goal_x, op
                      {"target_player_id": 2, "type": "GROUND"})]
 
     if cfg.possession_action == "SHOOT_OR_PASS":
-        if abs(pos.get("x", 0) - opp_goal_x) < cfg.shoot_threshold:
+        # Never shoot from a narrow angle (corner) — PASS instead
+        in_corner = abs(pos.get("y", 0)) >= 20
+        if not in_corner and abs(pos.get("x", 0) - opp_goal_x) < cfg.shoot_threshold:
             return [_cmd("SHOOT", my_player_id, team_id,
                          {"aim_location": cfg.shoot_aim, "power": cfg.shoot_power})]
         forwards = [p for p in players if _is_my_team(p, team_id) and _player_idx(p) in (3, 4)]
