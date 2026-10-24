@@ -1,18 +1,20 @@
 #!/usr/bin/env python3
 """
-Deploy all 5 AI Team (Gateway) agents to Bedrock AgentCore.
+Deploy all 5 AI Team (Memory+Gateway) agents to Bedrock AgentCore.
 
 Usage:
     python deploy_all.py
 
 Works on macOS, Linux, and Windows (PowerShell) without WSL.
 
-The AgentCore Gateway and its four Lambda tactical tools are declared in
-agentcore/agentcore.json ("tactical-tools") and are created by `agentcore
-deploy` along with the agents. The CDK app builds the Lambdas from
-gateway_tools/, creates the required IAM roles, and injects the gateway
-endpoint into every runtime as AGENTCORE_GATEWAY_TACTICAL_TOOLS_URL — no
-Lambda packaging, gateway setup, or GATEWAY_URL export is needed.
+The AgentCore Gateway, Memory resource, and four Lambda tactical tools are declared in
+agentcore/agentcore.json and are created by `agentcore deploy` along with the agents.
+The CDK app builds the Lambdas from gateway_tools/, creates the required IAM roles, 
+and injects configuration into every runtime:
+- AGENTCORE_GATEWAY_TACTICAL_TOOLS_URL for gateway access
+- MEMORY_TEAM_MEMORY_ID for memory access
+
+No manual Lambda packaging, gateway setup, or memory creation is needed.
 
 Prerequisites:
     npm install -g @aws/agentcore aws-cdk
@@ -36,13 +38,13 @@ from pathlib import Path
 
 SCRIPT_DIR = Path(__file__).parent.resolve()
 LIB_SRC = SCRIPT_DIR.parent / "lib"
-# CDK-flow variant of the gateway base module, staged into each agent dir
-# under the name src/main.py imports (gateway_agent_base). The invoke handler
+# CDK-flow variant of the memory+gateway base module, staged into each agent dir
+# under the name src/main.py imports (memory_gateway_agent_base). The invoke handler
 # reads no env vars, so both flows share the same file.
-GATEWAY_BASE_SRC = SCRIPT_DIR / "gateway_agent_base_cdk.py"
-GATEWAY_BASE_NAME = "gateway_agent_base.py"
-INVOKE_HANDLER_SRC = SCRIPT_DIR / "gateway_invoke_handler.py"
-INVOKE_HANDLER_NAME = "gateway_invoke_handler.py"
+MEMORY_GATEWAY_BASE_SRC = SCRIPT_DIR / "memory_gateway_agent_base_cdk.py"
+MEMORY_GATEWAY_BASE_NAME = "memory_gateway_agent_base.py"
+INVOKE_HANDLER_SRC = SCRIPT_DIR / "memory_gateway_invoke_handler.py"
+INVOKE_HANDLER_NAME = "memory_gateway_invoke_handler.py"
 ALL_AGENTS = ["ai-gk", "ai-def", "ai-mid", "ai-fwd1", "ai-fwd2"]
 agents = ALL_AGENTS
 
@@ -64,7 +66,7 @@ def cleanup():
         lib_copy = agent_dir / "lib"
         if lib_copy.exists():
             rmtree(lib_copy)
-        for name in (GATEWAY_BASE_NAME, INVOKE_HANDLER_NAME):
+        for name in (MEMORY_GATEWAY_BASE_NAME, INVOKE_HANDLER_NAME):
             copy = agent_dir / name
             if copy.exists():
                 copy.unlink()
@@ -151,7 +153,7 @@ def aws_cli(*args):
 # ── Pre-flight ────────────────────────────────────────────────────────────────
 
 print("==========================================")
-print("  AI Team (Gateway) — Deploy Agents")
+print("  AI Team (Memory+Gateway) — Deploy Agents")
 print("==========================================\n")
 print("Checking prerequisites...")
 
@@ -223,7 +225,7 @@ try:
             lib_dest,
             ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "*.pyo"),
         )
-        shutil.copy2(GATEWAY_BASE_SRC, agent_dir / GATEWAY_BASE_NAME)
+        shutil.copy2(MEMORY_GATEWAY_BASE_SRC, agent_dir / MEMORY_GATEWAY_BASE_NAME)
         shutil.copy2(INVOKE_HANDLER_SRC, agent_dir / INVOKE_HANDLER_NAME)
 
         _injected.append(agent_dir)
@@ -263,6 +265,7 @@ print("==========================================")
 print(f"  Agents:   {', '.join(agents)}")
 print(f"  Account:  {account_id}")
 print(f"  Region:   {region}")
-print("  Gateway:  tactical-tools + 4 Lambda tools (created by the stack; URL injected as AGENTCORE_GATEWAY_TACTICAL_TOOLS_URL)")
+print("  Memory:   team_memory (created by the stack; ID injected as MEMORY_TEAM_MEMORY_ID)")
+print("  Gateway:  tactical-tools + 5 Lambda tools (created by the stack; URL injected as AGENTCORE_GATEWAY_TACTICAL_TOOLS_URL)")
 print()
 print("All agents deployed successfully.")

@@ -1,6 +1,6 @@
 """
-AI Soccer Goalkeeper Agent (Gateway) — Controls ONLY player 0 (Goalkeeper).
-Uses Strands SDK + AgentCore Gateway MCP tools for tactical analysis.
+AI Soccer Goalkeeper Agent (Memory+Gateway) — Controls ONLY player 0 (Goalkeeper).
+Uses Strands SDK + AgentCore Memory for cross-tick recall + AgentCore Gateway MCP tools for tactical analysis.
 """
 
 import os, sys; sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "lib")); sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "..", "lib"))
@@ -9,8 +9,8 @@ from _bootstrap import setup_lib_path; setup_lib_path(__file__)
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from bedrock_agentcore.runtime import BedrockAgentCoreApp
-from gateway_agent_base import create_gateway_agent
-from gateway_invoke_handler import create_gateway_invoke_handler
+from memory_gateway_agent_base import create_memory_gateway_agent_simple
+from memory_gateway_invoke_handler import create_memory_gateway_invoke_handler
 from fallback import build_fallback, GK_CONFIG
 
 app = BedrockAgentCoreApp()
@@ -20,22 +20,31 @@ POSITION_LABEL = "GK"
 
 SYSTEM_PROMPT = f"""You are an AI soccer goalkeeper controlling ONLY player {MY_PLAYER_ID} in a 5v5 match.
 
-You have access to tactical analysis TOOLS via MCP. Use them to make better decisions:
+You have access to:
+1. MEMORY of previous ticks to remember opponent patterns and shot tendencies
+2. TACTICAL ANALYSIS TOOLS via MCP for better decision-making
+
+Use these capabilities to make better decisions:
+- Use memory to recall which opponents are most dangerous shooters
 - Use `get_defensive_assignment` to identify the most dangerous opponent
 - Use `calculate_pass_options` after saves to find the best distribution target
+- Use `monitor_fatigue` to manage your stamina throughout the match
 
 ## Your Role — Goalkeeper
 - Stay near your goal line and track the ball laterally
 - Position yourself between the ball and the center of your goal
 - After saves, use calculate_pass_options to find the safest distribution target
 - Use get_defensive_assignment to know which opponent is most dangerous
+- Use memory to anticipate repeated shot patterns from opponents
 - Use GK_DISTRIBUTE to distribute quickly after saves
 - Only come off your line when the ball is very close and no defender can reach it
+- Monitor your fatigue and conserve energy when needed
 
 ## Priority
 1. If you have the ball → GK_DISTRIBUTE immediately (use calculate_pass_options first if possible)
 2. If ball is very close and no defender can reach it → INTERCEPT
 3. Otherwise → MOVE_TO to stay between ball and goal center
+4. Monitor fatigue and adjust energy usage accordingly
 
 ## Available Commands
 ONE-SHOT: MOVE_TO, PASS, SHOOT, SLIDE_TACKLE, GK_DISTRIBUTE
@@ -51,10 +60,10 @@ Return ONLY the JSON array, no text before or after."""
 
 fallback_commands = build_fallback(GK_CONFIG)
 
-agent, mcp_client = create_gateway_agent(
+agent, mcp_client = create_memory_gateway_agent_simple(
     SYSTEM_PROMPT, MY_PLAYER_ID, POSITION_LABEL, model_id="us.amazon.nova-micro-v1:0"
 )
-create_gateway_invoke_handler(
+create_memory_gateway_invoke_handler(
     app, agent, mcp_client, MY_PLAYER_ID, POSITION_LABEL, fallback_commands,
     fallback_cfg=GK_CONFIG,
 )

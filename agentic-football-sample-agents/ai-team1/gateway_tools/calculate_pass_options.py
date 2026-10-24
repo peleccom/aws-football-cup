@@ -8,6 +8,10 @@ Deployed as a Lambda behind AgentCore Gateway.
 
 import json
 import math
+import logging
+
+logger = logging.getLogger()
+logger.setLevel(logging.INFO)
 
 
 def _distance(p1: dict, p2: dict) -> float:
@@ -39,31 +43,87 @@ def _interception_risk(passer: dict, receiver: dict, opponents: list[dict]) -> f
     return min(risk, 0.95)
 
 
+def _extract_player_data(game_state: dict, team_id: int, player_id: int):
+    """Extract relevant player data from game_state."""
+    players = game_state.get("players", [])
+    
+    # Find the requesting player and teammates
+    passer = None
+    teammates = []
+    opponents = []
+    
+    for player in players:
+        if player.get("playerId") == player_id and player.get("teamId") == team_id:
+            passer = player
+        elif player.get("teamId") == team_id:
+            teammates.append(player)
+        else:
+            opponents.append(player)
+    
+    return passer, teammates, opponents
+
+
 def lambda_handler(event, context):
-    """Lambda handler — input: passer position, teammates, opponents."""
-    body = json.loads(event.get("body", "{}")) if isinstance(event.get("body"), str) else event
+    """Lambda handler compatible with agentcore.json interface.
+    
+    Expected input (from agentcore.json):
+        game_state (dict): Current game state
+        team_id (int): Team ID (0 or 1)
+        player_id (int): Player ID (0-4)
+    """
+    try:
+        # Parse input
+        body = json.loads(event.get("body", "{}"))
+        game_state = body.get("game_state", {})
+        team_id = body.get("team_id", 0)
+        player_id = body.get("player_id", 0)
+        
+        logger.info(f"calculate_pass_options called for team {team_id}, player {player_id}")
+        
+        # Extract data from game_state
+        passer, teammates, opponents = _extract_player_data(game_state, team_id, player_id)
+        
+        if not passer:
+            return {
+                "statusCode": 400,
+                "body": json.dumps({
+                    "error": f"Player {player_id} on team {team_id} not found in game state"
+                })
+            }
+        
+        passer_pos = passer.get("position", {"x": 0, "y": 0})
+        opponent_positions = [opp.get("position", {"x": 0, "y": 0}) for opp in opponents]
 
-    passer_pos = body["passer_position"]
-    teammates = body["teammates"]
-    opponents = body["opponents"]
+        options = []
+        for tm in teammates:
+            if tm.get("playerId") == player_id:
+                continue  # Skip self
+                
+            tm_pos = tm.get("position", {"x": 0, "y": 0})
+            dist = round(_distance(passer_pos, tm_pos), 1)
+            risk = _interception_risk(passer_pos, tm_pos, opponent_positions)
+            success = round(max(0.05, 1.0 - risk - (dist / 120.0)), 2)
 
-    options = []
-    for tm in teammates:
-        dist = round(_distance(passer_pos, tm["position"]), 1)
-        risk = _interception_risk(passer_pos, tm["position"], [o["position"] for o in opponents])
-        success = round(max(0.05, 1.0 - risk - (dist / 120.0)), 2)
+            options.append({
+                "player_id": tm.get("playerId", -1),
+                "distance": dist,
+                "interception_risk": round(risk, 2),
+                "success_probability": success,
+                "recommended_type": "GROUND" if dist < 20 else ("THROUGH" if success > 0.5 else "AERIAL"),
+            })
 
-        options.append({
-            "player_id": tm["player_id"],
-            "distance": dist,
-            "interception_risk": round(risk, 2),
-            "success_probability": success,
-            "recommended_type": "GROUND" if dist < 20 else ("THROUGH" if success > 0.5 else "AERIAL"),
-        })
+        options.sort(key=lambda x: x["success_probability"], reverse=True)
 
-    options.sort(key=lambda x: x["success_probability"], reverse=True)
-
-    return {
-        "statusCode": 200,
-        "body": json.dumps({"pass_options": options}),
-    }
+        return {
+            "statusCode": 200,
+            "body": json.dumps({"pass_options": options}),
+        }
+        
+    except Exception as e:
+        logger.error(f"Error in calculate_pass_options: {str(e)}")
+        return {
+            "statusCode": 500,
+            "body": json.dumps({
+                "error": f"Internal server error: {str(e)}"
+            })
+        }

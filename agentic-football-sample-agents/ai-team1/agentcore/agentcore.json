@@ -1,15 +1,15 @@
 {
   "$schema": "https://schema.agentcore.aws.dev/v1/agentcore.json",
-  "name": "TeamStrandsGateway",
+  "name": "TeamStrandsMemoryGateway",
   "version": 1,
   "managedBy": "CDK",
   "tags": {
     "agentcore:created-by": "agentcore-cli",
-    "agentcore:project-name": "TeamStrandsGateway"
+    "agentcore:project-name": "TeamStrandsMemoryGateway"
   },
   "runtimes": [
     {
-      "name": "ai_gk_gateway_agent",
+      "name": "ai_gk_agent",
       "build": "CodeZip",
       "entrypoint": "src/main.py",
       "codeLocation": "ai-gk/",
@@ -18,7 +18,7 @@
       "protocol": "HTTP"
     },
     {
-      "name": "ai_def_gateway_agent",
+      "name": "ai_def_agent",
       "build": "CodeZip",
       "entrypoint": "src/main.py",
       "codeLocation": "ai-def/",
@@ -27,7 +27,7 @@
       "protocol": "HTTP"
     },
     {
-      "name": "ai_mid_gateway_agent",
+      "name": "ai_mid_agent",
       "build": "CodeZip",
       "entrypoint": "src/main.py",
       "codeLocation": "ai-mid/",
@@ -36,7 +36,7 @@
       "protocol": "HTTP"
     },
     {
-      "name": "ai_fwd1_gateway_agent",
+      "name": "ai_fwd1_agent",
       "build": "CodeZip",
       "entrypoint": "src/main.py",
       "codeLocation": "ai-fwd1/",
@@ -45,7 +45,7 @@
       "protocol": "HTTP"
     },
     {
-      "name": "ai_fwd2_gateway_agent",
+      "name": "ai_fwd2_agent",
       "build": "CodeZip",
       "entrypoint": "src/main.py",
       "codeLocation": "ai-fwd2/",
@@ -54,7 +54,12 @@
       "protocol": "HTTP"
     }
   ],
-  "memories": [],
+  "memories": [
+    {
+      "name": "team_memory",
+      "eventExpiryDuration": 7
+    }
+  ],
   "knowledgeBases": [],
   "credentials": [],
   "evaluators": [],
@@ -232,6 +237,49 @@
               "language": "Python",
               "path": "gateway_tools/",
               "handler": "get_defensive_assignment.lambda_handler"
+            },
+            "timeout": 30,
+            "memorySize": 512
+          }
+        },
+        {
+          "name": "fatigue-monitor",
+          "targetType": "lambda",
+          "toolDefinitions": [
+            {
+              "name": "monitor_fatigue",
+              "description": "Monitor player stamina and fatigue levels, recommend energy conservation strategies",
+              "inputSchema": {
+                "type": "object",
+                "properties": {
+                  "game_state": {
+                    "type": "object",
+                    "description": "Current game state"
+                  },
+                  "team_id": {
+                    "type": "integer",
+                    "description": "Team ID (0 or 1)"
+                  },
+                  "player_id": {
+                    "type": "integer",
+                    "description": "Player ID (0-4)"
+                  }
+                },
+                "required": [
+                  "game_state",
+                  "team_id",
+                  "player_id"
+                ]
+              }
+            }
+          ],
+          "compute": {
+            "host": "Lambda",
+            "pythonVersion": "PYTHON_3_12",
+            "implementation": {
+              "language": "Python",
+              "path": "gateway_tools/",
+              "handler": "fatigue_monitor.lambda_handler"
             },
             "timeout": 30,
             "memorySize": 512
