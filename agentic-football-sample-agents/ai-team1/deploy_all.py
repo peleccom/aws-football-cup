@@ -152,7 +152,7 @@ def aws_cli(*args):
 
 def get_agent_arns_from_stack(region: str, account_id: str):
     """Try to get agent ARNs from CloudFormation stack outputs."""
-    stack_name = "TeamStrandsMemoryGateway"
+    stack_name = "TeamStrandsMemGW"
     
     try:
         # Describe CloudFormation stack to get outputs
@@ -423,7 +423,7 @@ else:
     
     arns_file = SCRIPT_DIR / "agent_arns.json"
     arns_data = {
-        "team_name": "TeamStrandsMemoryGateway",
+        "team_name": "TeamStrandsMemGW",
         "account_id": account_id,
         "region": region,
         "deployment_date": "auto-generated",
@@ -489,7 +489,7 @@ print("  DEPLOYMENT SUMMARY")
 print("==========================================")
 print(f"  Account:  {account_id}")
 print(f"  Region:   {region}")
-print(f"  Team:     TeamStrandsMemoryGateway")
+print(f"  Team:     TeamStrandsMemGW")
 print()
 
 print("==========================================")

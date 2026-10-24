@@ -1,0 +1,62 @@
+{
+  "team_name": "TeamStrandsMemGW",
+  "account_id": "438719838632",
+  "region": "us-east-1",
+  "deployment_date": "auto-generated",
+  "agents": [
+    {
+      "position": "Goalkeeper",
+      "player_id": 0,
+      "runtime_name": "ai_gk_agent",
+      "arn": "arn:aws:bedrock:us-east-1:438719838632:runtime/ai_gk_agent",
+      "description": "Goalkeeper with memory and gateway tools"
+    },
+    {
+      "position": "Defender",
+      "player_id": 1,
+      "runtime_name": "ai_def_agent",
+      "arn": "arn:aws:bedrock:us-east-1:438719838632:runtime/ai_def_agent",
+      "description": "Defender with memory and gateway tools"
+    },
+    {
+      "position": "Midfielder",
+      "player_id": 2,
+      "runtime_name": "ai_mid_agent",
+      "arn": "arn:aws:bedrock:us-east-1:438719838632:runtime/ai_mid_agent",
+      "description": "Midfielder with memory and gateway tools"
+    },
+    {
+      "position": "Forward 1",
+      "player_id": 3,
+      "runtime_name": "ai_fwd1_agent",
+      "arn": "arn:aws:bedrock:us-east-1:438719838632:runtime/ai_fwd1_agent",
+      "description": "Forward 1 with memory and gateway tools"
+    },
+    {
+      "position": "Forward 2",
+      "player_id": 4,
+      "runtime_name": "ai_fwd2_agent",
+      "arn": "arn:aws:bedrock:us-east-1:438719838632:runtime/ai_fwd2_agent",
+      "description": "Forward 2 with memory and gateway tools"
+    }
+  ],
+  "resources": {
+    "memory": {
+      "name": "team_memory",
+      "env_var": "MEMORY_TEAM_MEMORY_ID",
+      "description": "AgentCore Memory resource for cross-tick recall"
+    },
+    "gateway": {
+      "name": "tactical-tools",
+      "env_var": "AGENTCORE_GATEWAY_TACTICAL_TOOLS_URL",
+      "tools": [
+        "calculate_pass_options",
+        "evaluate_shot",
+        "find_open_space",
+        "get_defensive_assignment",
+        "monitor_fatigue"
+      ],
+      "description": "AgentCore Gateway with 5 tactical analysis tools"
+    }
+  }
+}
