@@ -54,7 +54,7 @@ def create_memory_gateway_invoke_handler(
             state_summary = summarize_state(
                 game_state, team_id, effective_pid, position_label
             )
-            log.info(f"{position_label} memory+gateway agent invoked for team {team_id}, controlling player {effective_pid}")
+            log.info(f"{position_label} memory+gateway agent invoked for team {team_id}, controlling player {effective_pid}.")
 
             # Use MCP client context so Gateway tools are available
             # Memory persistence is handled automatically by the session_manager
