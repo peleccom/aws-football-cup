@@ -64,7 +64,7 @@ agent, mcp_client = create_memory_gateway_agent_simple(
     SYSTEM_PROMPT,
     MY_PLAYER_ID,
     POSITION_LABEL,
-    model_id="openai.gpt-5.4",
+    model_id="global.openai.gpt-6-luna",
 )
 create_memory_gateway_invoke_handler(
     app, agent, mcp_client, MY_PLAYER_ID, POSITION_LABEL, fallback_commands,
