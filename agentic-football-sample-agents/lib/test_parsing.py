@@ -102,6 +102,17 @@ def test_valid_json_is_byte_identical():
     assert json_tolerant.normalise_json_text(raw) == raw
 
 
+def test_target_player_alias_is_preserved():
+    cmds = parse_commands(
+        '[{"commandType":"PASS","parameters":{"target_player":2,"type":"GROUND"}}]',
+        TEAM_ID,
+        MY_PLAYER_ID,
+    )
+    assert len(cmds) == 1
+    assert cmds[0]["parameters"]["target_player_id"] == 2
+    assert cmds[0]["parameters"]["target_player"] == 2
+
+
 def test_junk_still_yields_nothing():
     # Recovery must not invent commands out of prose — the fallback should still run.
     assert parse_commands("I think we should attack down the left", TEAM_ID, MY_PLAYER_ID) == []

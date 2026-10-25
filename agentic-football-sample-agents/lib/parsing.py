@@ -127,6 +127,8 @@ def _tag_commands(commands: list, team_id: int, my_player_id: int) -> list[dict]
             # open question rather than guessed at here.
             if cmd["commandType"] in ("PASS", "MARK", "FOLLOW_PLAYER", "GK_DISTRIBUTE", "SLIDE_TACKLE"):
                 params = cmd.get("parameters", {})
+                if params.get("target_player_id") is None and params.get("target_player") is not None:
+                    params["target_player_id"] = params["target_player"]
                 if params.get("target_player_id") is None:
                     # Default: pass to a forward, mark nearest opponent, tackle ball carrier
                     if cmd["commandType"] in ("PASS", "GK_DISTRIBUTE"):
