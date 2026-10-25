@@ -57,7 +57,10 @@ Return ONLY the JSON array, no text before or after."""
 fallback_commands = build_fallback(FWD1_CONFIG)
 
 agent, mcp_client = create_memory_gateway_agent_simple(
-    SYSTEM_PROMPT, MY_PLAYER_ID, POSITION_LABEL, model_id="us.amazon.nova-micro-v1:0"
+    SYSTEM_PROMPT,
+    MY_PLAYER_ID,
+    POSITION_LABEL,
+    model_id="anthropic.claude-haiku-4-5-20251001-v1:0",
 )
 create_memory_gateway_invoke_handler(
     app, agent, mcp_client, MY_PLAYER_ID, POSITION_LABEL, fallback_commands,
