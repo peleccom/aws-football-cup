@@ -59,7 +59,7 @@ agent, mcp_client = create_memory_gateway_agent_simple(
     SYSTEM_PROMPT,
     MY_PLAYER_ID,
     POSITION_LABEL,
-    model_id="global.anthropic.claude-opus-4-6-v1 ",
+    model_id="openai.gpt-5.4",
 )
 create_memory_gateway_invoke_handler(
     app, agent, mcp_client, MY_PLAYER_ID, POSITION_LABEL, fallback_commands,
