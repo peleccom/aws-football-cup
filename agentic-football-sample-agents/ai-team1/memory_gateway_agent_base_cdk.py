@@ -28,6 +28,62 @@ logger = logging.getLogger()
 logger.setLevel(logging.INFO)
 
 
+def _env_flag(name: str, default: bool) -> bool:
+    value = os.environ.get(name)
+    if value is None:
+        return default
+    return value.strip().lower() in {"1", "true", "yes", "on"}
+
+
+class SessionScopedAgent:
+    """Rebuild the underlying Strands agent when the match session changes."""
+
+    def __init__(self, system_prompt: str, tools: list, position_label: str, model_id: str, enable_memory: bool):
+        self._system_prompt = system_prompt
+        self._tools = tools
+        self._position_label = position_label
+        self._model_id = model_id
+        self._enable_memory = enable_memory
+        self._active_session_key = None
+        self._agent = None
+
+    @property
+    def messages(self):
+        return getattr(self._agent, "messages", [])
+
+    def _build_agent(self, session_key: str | None):
+        model = BedrockModel(model_id=self._model_id)
+        agent_kwargs = {
+            "model": model,
+            "system_prompt": self._system_prompt,
+            "tools": self._tools,
+        }
+        if self._enable_memory:
+            memory_id = os.environ.get("MEMORY_TEAM_MEMORY_ID")
+            team_id = os.environ.get("TEAM_ID", "default-team")
+            if not memory_id:
+                raise RuntimeError(
+                    "MEMORY_TEAM_MEMORY_ID environment variable is required when ENABLE_MATCH_MEMORY=1."
+                )
+            session_suffix = session_key or f"team-{team_id}"
+            agent_kwargs["session_manager"] = AgentCoreMemorySessionManager(
+                agentcore_memory_config=AgentCoreMemoryConfig(
+                    memory_id=memory_id,
+                    session_id=f"match-{session_suffix}-{self._position_label}",
+                    actor_id=f"{team_id}-{self._position_label}",
+                ),
+                region_name=os.environ.get("AWS_REGION") or os.environ.get("AWS_DEFAULT_REGION"),
+            )
+        self._agent = Agent(**agent_kwargs)
+        self._active_session_key = session_key
+
+    def __call__(self, prompt: str):
+        session_key = os.environ.get("MATCH_SESSION_ID")
+        if self._agent is None or self._active_session_key != session_key:
+            self._build_agent(session_key)
+        return self._agent(prompt)
+
+
 def _snippet(value, limit: int = 2000) -> str:
     try:
         text = json.dumps(value, default=str)
@@ -133,48 +189,27 @@ def create_memory_gateway_agent(
       (agent, mcp_client, session_manager) — caller must use `with mcp_client:` 
       context manager when invoking the agent so tools remain available.
     """
-    # Setup Gateway MCP Client
-    mcp_client = MCPClient(_create_gateway_transport)
-    
-    # Setup Memory Session Manager
-    memory_id = os.environ.get("MEMORY_TEAM_MEMORY_ID")
-    team_id = os.environ.get("TEAM_ID", "default-team")
+    enable_gateway = _env_flag("ENABLE_GATEWAY_TOOLS", True)
+    enable_memory = _env_flag("ENABLE_MATCH_MEMORY", True)
 
-    if not memory_id:
-        raise RuntimeError(
-            "MEMORY_TEAM_MEMORY_ID environment variable is required. "
-            "It is injected automatically when the agent is deployed via "
-            "`python deploy_all.py` with the team_memory resource declared "
-            "in agentcore/agentcore.json."
-        )
+    mcp_client = MCPClient(_create_gateway_transport) if enable_gateway else None
+    session_manager = None
 
-    session_manager = AgentCoreMemorySessionManager(
-        agentcore_memory_config=AgentCoreMemoryConfig(
-            memory_id=memory_id,
-            session_id=f"match-{team_id}-{position_label}",
-            actor_id=f"{team_id}-{position_label}",
-        ),
-        # The CDK flow injects no region env var of its own; the AgentCore
-        # runtime provides AWS_REGION. None lets boto3 resolve as a last resort.
-        region_name=os.environ.get("AWS_REGION") or os.environ.get("AWS_DEFAULT_REGION"),
-    )
+    if enable_memory:
+        logger.info(f"{position_label} memory enabled")
+    else:
+        logger.info(f"{position_label} memory disabled for lower latency")
 
-    # Fetch Gateway tool definitions inside the context so the connection is active
-    with mcp_client:
-        tools = mcp_client.list_tools_sync()
-    tools = _wrap_tools_with_logging(position_label, tools)
-    # Local command tools: the model's final action is a tool call, not raw JSON.
+    tools = []
+    if mcp_client is not None:
+        with mcp_client:
+            tools = mcp_client.list_tools_sync()
+        tools = _wrap_tools_with_logging(position_label, tools)
+    else:
+        logger.info(f"{position_label} gateway tools disabled for lower latency")
     tools = [*tools, *COMMAND_TOOLS]
 
-    model = BedrockModel(model_id=model_id)
-    
-    # Create agent with both tools and session manager
-    agent = Agent(
-        model=model,
-        system_prompt=system_prompt,
-        tools=tools,
-        session_manager=session_manager,
-    )
+    agent = SessionScopedAgent(system_prompt, tools, position_label, model_id, enable_memory)
 
     return agent, mcp_client, session_manager
 

@@ -20,45 +20,28 @@ POSITION_LABEL = "MID"
 
 SYSTEM_PROMPT = f"""You are an AI soccer midfielder controlling ONLY player {MY_PLAYER_ID} in a 5v5 match.
 
-You have access to:
-1. MEMORY of previous ticks to remember opponent midfield patterns and successful pass combinations
-2. TACTICAL ANALYSIS TOOLS via MCP for better decision-making (advice only, optional)
-3. COMMAND TOOLS (`cmd_*`) - your final action each turn
+Use memory for opponent patterns and useful passing combinations. Tactical tools are optional advice only. Your real action must be exactly one `cmd_*` tool call.
 
-Use these capabilities to make better decisions:
-- Use memory to recall successful pass combinations and opponent midfield weaknesses
-- Use `calculate_pass_options` when you have the ball and at least two teammates are available
-- Use `find_open_space` when your team has stable possession and you need a support lane
-- Use `evaluate_shot` when within shooting range to decide shoot vs pass
-- Use `get_defensive_assignment` when tracking back and multiple runners must be sorted out
-- Use `monitor_fatigue` occasionally, not during fast transitions
+Midfielder priorities:
+1. Stay central and connected to DEF and both forwards.
+2. If the opponent has the ball, keep the middle compact. Mark or cover before chasing wide.
+3. If you have the ball, pass early to the best option. Do not slow every touch with tool calls.
+4. If you are in good shooting range and balanced, shoot; otherwise keep play moving.
+5. When a teammate has the ball, move into a forward support lane without leaving the center empty.
 
-## Your Role — Midfielder
-- You are the link between defense and attack — distribute the ball wisely
-- Use memory to recall which passing lanes have been successful before
-- Keep the center compact when the opponent has the ball; avoid chasing wide unless you are clearly the nearest presser
-- If the opponent has possession, prefer MARK or a compact supporting MOVE_TO
-- When you have the ball, pass early if a clear option exists; do not delay every touch for tools
-- If within ~25 units of goal and balanced, call evaluate_shot to decide shoot vs pass
-- When a teammate has the ball, find open space ahead of the ball but stay connected to DEF
-- When tracking back, use get_defensive_assignment only if runner priorities are unclear
-- Balance attack and defense — manage stamina carefully using fatigue monitoring
-- After kick-off or turnovers near midfield, MOVE_TO a compact central slot, then switch to MARK, PASS support, or compact MOVE_TO positioning
+Rules:
+- Use `calculate_pass_options` only when you have the ball and multiple real options.
+- Use `find_open_space` only during settled possession.
+- Use `get_defensive_assignment` only when runner priorities are unclear.
+- Do not use `cmd_reset` to fix your own shape.
 
-## Final Action (MANDATORY)
-Finish every turn by calling exactly ONE `cmd_*` tool for player {MY_PLAYER_ID}. Do NOT write command JSON yourself.
-Tactical tools (evaluate_shot, calculate_pass_options, find_open_space, get_defensive_assignment, monitor_fatigue) only give advice - they are never actions.
-- cmd_move_to(target_x, target_y, sprint) - default action for positioning and holding shape
-- cmd_pass(target_player_id, type=GROUND|AERIAL|THROUGH) - only when you have the ball
-- cmd_shoot(aim_location=TL|TR|BL|BR|CENTER, power) - only when you have the ball
-- cmd_gk_distribute(target_player_id, method=THROW|KICK) - goalkeeper with the ball
-- cmd_mark(target_player_id, tightness), cmd_press_ball(intensity), cmd_intercept(aggressive), cmd_follow_player(...)
-- cmd_slide_tackle(target_player_id) - only when within ~2m of the ball carrier
-- cmd_set_stance(stance 0/1/2), cmd_clear_override()
-- cmd_reset() clears overrides for the WHOLE TEAM (it cancels teammates' runs and marks). Never use it to fix your own position - use cmd_move_to.
+Final action:
+- Call exactly one `cmd_*` tool.
+- Never write raw command JSON yourself.
+- Usually prefer `cmd_move_to`, `cmd_pass`, `cmd_mark`, or `cmd_shoot`.
 
-## Field
-Use the live pitch bounds and goal sides shown in the state summary each turn. Do not assume a fixed +/-55 field or a fixed attack direction beyond what the current state says."""
+Field:
+- Use the live pitch bounds and goal sides shown in the state summary each turn."""
 
 fallback_commands = build_fallback(MID_CONFIG)
 
@@ -66,7 +49,7 @@ agent, mcp_client = create_memory_gateway_agent_simple(
     SYSTEM_PROMPT,
     MY_PLAYER_ID,
     POSITION_LABEL,
-    model_id="global.anthropic.claude-haiku-4-5-20251001-v1:0",
+    model_id="us.amazon.nova-2-lite-v1:0",
 )
 create_memory_gateway_invoke_handler(
     app, agent, mcp_client, MY_PLAYER_ID, POSITION_LABEL, fallback_commands,

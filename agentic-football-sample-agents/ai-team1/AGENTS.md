@@ -225,6 +225,76 @@ Following balanced team pattern (no gateway/memory postfix):
 - `TEAM_ID` - Used for memory session naming (default: "default-team")
 - `GATEWAY_ACCESS_TOKEN` - Bearer token for gateway auth (optional, NONE auth supported)
 
+## Observed Match Findings
+
+These findings came from AWS CloudWatch log review of deployed `ai-team1` runtimes and should be treated as the current operational history of this team.
+
+### Match Report Caveat
+- The AWSMinds match report can swap team attribution in the AI overview / coach's corner / command summary.
+- Do not trust the prose summary alone.
+- Identify our side by matching:
+  - our runtime latency profile
+  - our actual CloudWatch command mix
+  - the deployed model / architecture
+  - known prompt behaviors from this repo
+
+### Confirmed Historical Issues
+- Older away-side matches showed a real team attribution bug: agents invoked for team 1 sometimes reasoned as team 0 when `teamId` handling or payload interpretation was wrong.
+- Older deployments also used invalid or unauthorized model configs in some sessions, causing every turn to fall back.
+- `RESET` / `CLEAR_OVERRIDE` style behavior was previously overrepresented in some bad matches and could destroy team shape.
+
+### Field Geometry Findings
+- The real workshop pitch in match logs is much smaller than the original sample prompts assumed.
+- Real observed positions were around `x=-6.5..+6.5`, not `-55..+55`.
+- Hardcoded `±55` assumptions caused agents to target nonsense locations like `x=-20`, `x=+35`, `x=+50` and appear to run in the wrong direction or pin themselves to the touchline.
+- `ai-team1` now contains local live-geometry helpers (`field_geometry.py`, local `state.py`, local `fallback.py`, gateway `_field_geometry.py`) so this team can infer pitch bounds and goal side from live state without changing shared `lib/`.
+- If logs still show `Your goal at x=-55 | Opponent goal at x=55`, the deployed runtime is still using the old state summarization path and the live-geometry fix is not fully active in production.
+
+### Defender Behavior Findings
+- Defender back-passes to GK were confirmed in logs, but this was usually a conservative decision issue, not always a direction bug.
+- In the improved home-side match after geometry fixes, DEF command targets moved on realistic ranges (roughly `-4.5` to `-0.6`) instead of `-20` / `-25`.
+- DEF pass patterns improved from repeated GK recycling toward more MID / forward distribution, though progressive passing still needs monitoring.
+
+### Latency Findings
+- The football engine sends state roughly every 2 seconds, so 3-second agent turns are already late.
+- Logged slow turns were dominated by model time, not Python logic alone.
+- Example pre-optimization logs showed:
+  - total turn about `3.0s`
+  - Bedrock model call about `2.4s` to `2.7s`
+  - input tokens about `9.6k`
+- Main latency contributors were:
+  - oversized prompts
+  - memory session history growing across matches
+  - memory event overhead every turn
+  - MCP/gateway setup overhead even when tools were not materially used
+
+### Memory Findings
+- Memory should stay enabled for this team, but it must not share one long session across many matches.
+- The current code was updated to prefer per-match memory scoping by deriving a match/session id from payload/context and rebuilding the agent when the session changes.
+- If no match/session id is found, logs should warn that memory fell back to a team-scoped session.
+
+### Prompt Findings
+- Long prompts materially increased token count and latency.
+- Prompts were shortened and made more concrete:
+  - clearer role identity
+  - explicit action priorities
+  - less repeated tool documentation
+  - stricter DEF pass priorities
+  - simpler FWD shoot/pass rules
+- Keep the mandatory opening identity line in prompts, e.g. `You are an AI soccer goalkeeper controlling ONLY player {MY_PLAYER_ID} in a 5v5 match.`
+
+### Model Findings
+- `ai-team1` was switched back to `us.amazon.nova-2-lite-v1:0` after experiments with slower models.
+- When reviewing logs, always confirm the actual deployed model before drawing latency conclusions.
+
+### How To Validate The Next Deployment
+- Check CloudWatch state summaries first.
+- Confirm pitch/goal text reflects live geometry, not hardcoded `±55`.
+- Confirm command targets stay within realistic match coordinates.
+- Compare command mix against the report, but trust CloudWatch logs over the report.
+- Check whether memory session ids are per-match.
+- Check Bedrock input token counts and model latency before and after any prompt or memory change.
+
 ## Troubleshooting Guide
 
 ### Common Issues & Solutions

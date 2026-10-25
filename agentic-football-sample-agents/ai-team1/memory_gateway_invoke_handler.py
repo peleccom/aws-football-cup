@@ -23,6 +23,19 @@ from fallback import FallbackConfig, build_last_resort
 COMMAND_TOOL_PREFIX = "cmd_"
 
 
+def _match_session_id(payload: dict, prompt_data: dict, context) -> str | None:
+    for source in (payload, prompt_data, prompt_data.get("gameState", {})):
+        for key in ("sessionId", "session_id", "matchId", "match_id", "gameId", "game_id"):
+            value = source.get(key)
+            if value:
+                return str(value)
+    for key in ("session_id", "sessionId", "match_id", "matchId"):
+        value = getattr(context, key, None)
+        if value:
+            return str(value)
+    return None
+
+
 def extract_tool_commands(messages: list, team_id: int, player_id: int) -> list[dict]:
     """Return the command produced by the latest successful ``cmd_*`` tool call this turn.
 
@@ -64,7 +77,7 @@ def extract_tool_commands(messages: list, team_id: int, player_id: int) -> list[
 def create_memory_gateway_invoke_handler(
     app,
     agent: Agent,
-    mcp_client: MCPClient,
+    mcp_client: MCPClient | None,
     my_player_id: int,
     position_label: str,
     fallback_fn: Callable[[dict, int, int], list[dict]],
@@ -88,6 +101,13 @@ def create_memory_gateway_invoke_handler(
         team_id = team_id_from(prompt_data, log, position_label)
         try:
             game_state = prompt_data.get("gameState", {})
+            match_session_id = _match_session_id(payload, prompt_data, context)
+            if match_session_id:
+                os.environ["MATCH_SESSION_ID"] = match_session_id
+                log.info(f"{position_label} using memory session {match_session_id}")
+            else:
+                os.environ.pop("MATCH_SESSION_ID", None)
+                log.warn(f"{position_label} no match session id found; memory falls back to team-scoped session")
             min_x, max_x, min_y, max_y = get_pitch_bounds(game_state)
             my_goal_x, opp_goal_x = get_goal_positions(game_state, team_id)
             os.environ["MATCH_FIELD_MIN_X"] = str(min_x)
@@ -106,10 +126,11 @@ def create_memory_gateway_invoke_handler(
             )
             log.info(f"{position_label} memory+gateway agent invoked for team {team_id}, controlling player {effective_pid}.")
 
-            # Use MCP client context so Gateway tools are available
-            # Memory persistence is handled automatically by the session_manager
-            with mcp_client:
+            if mcp_client is None:
                 response = agent(state_summary)
+            else:
+                with mcp_client:
+                    response = agent(state_summary)
             response_text = str(response)
             log.info(f"{position_label} raw LLM response: {response_text}")
 
