@@ -98,7 +98,7 @@ Return ONLY the JSON array, no text before or after."""
 fallback_commands = build_fallback(FWD2_CONFIG)
 
 agent, mcp_client = create_team1_agent(
-    SYSTEM_PROMPT, MY_PLAYER_ID, POSITION_LABEL, model_id="global.anthropic.claude-haiku-4-5-20251001-v1:0"
+    SYSTEM_PROMPT, MY_PLAYER_ID, POSITION_LABEL, model_id="global.global.anthropic.claude-opus-4-6-v1 "
 )
 create_gateway_invoke_handler(
     app, agent, mcp_client, MY_PLAYER_ID, POSITION_LABEL, fallback_commands,

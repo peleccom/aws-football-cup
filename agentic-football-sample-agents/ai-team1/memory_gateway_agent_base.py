@@ -7,6 +7,10 @@ Creates a Strands Agent that:
 Combines capabilities from both gateway_agent_base.py and memory_agent_base.py.
 """
 
+import functools
+import inspect
+import json
+import logging
 import os
 from strands import Agent
 from strands.models import BedrockModel
@@ -14,6 +18,69 @@ from strands.tools.mcp.mcp_client import MCPClient
 from mcp.client.streamable_http import streamablehttp_client
 from bedrock_agentcore.memory.integrations.strands.session_manager import AgentCoreMemorySessionManager
 from bedrock_agentcore.memory.integrations.strands.config import AgentCoreMemoryConfig
+
+
+logger = logging.getLogger()
+logger.setLevel(logging.INFO)
+
+
+def _snippet(value, limit: int = 2000) -> str:
+    try:
+        text = json.dumps(value, default=str)
+    except TypeError:
+        text = str(value)
+    if len(text) <= limit:
+        return text
+    return f"{text[:limit]}... [truncated {len(text) - limit} chars]"
+
+
+def _tool_name(tool) -> str:
+    return (
+        getattr(tool, "tool_name", None)
+        or getattr(tool, "name", None)
+        or getattr(tool, "__name__", None)
+        or tool.__class__.__name__
+    )
+
+
+def _copy_tool_attrs(source, target) -> None:
+    for attr in ("tool_name", "name", "description", "input_schema", "annotations"):
+        if hasattr(source, attr):
+            try:
+                setattr(target, attr, getattr(source, attr))
+            except (AttributeError, TypeError):
+                pass
+
+
+def _wrap_tool(tool, position_label: str):
+    tool_name = _tool_name(tool)
+    is_async = inspect.iscoroutinefunction(tool) or inspect.iscoroutinefunction(getattr(tool, "__call__", None))
+
+    if is_async:
+        @functools.wraps(tool)
+        async def wrapped(*args, **kwargs):
+            logger.info(f"{position_label} MCP call {tool_name}: {_snippet({'args': args, 'kwargs': kwargs})}")
+            result = await tool(*args, **kwargs)
+            logger.info(f"{position_label} MCP result {tool_name}: {_snippet(result)}")
+            return result
+    else:
+        @functools.wraps(tool)
+        def wrapped(*args, **kwargs):
+            logger.info(f"{position_label} MCP call {tool_name}: {_snippet({'args': args, 'kwargs': kwargs})}")
+            result = tool(*args, **kwargs)
+            logger.info(f"{position_label} MCP result {tool_name}: {_snippet(result)}")
+            return result
+
+    _copy_tool_attrs(tool, wrapped)
+    return wrapped
+
+
+def _wrap_tools_with_logging(position_label: str, tools: list):
+    wrapped_tools = [_wrap_tool(tool, position_label) for tool in tools]
+    logger.info(
+        f"{position_label} loaded MCP tools: {[_tool_name(tool) for tool in tools]}"
+    )
+    return wrapped_tools
 
 
 def _create_gateway_transport():
@@ -77,6 +144,7 @@ def create_memory_gateway_agent(
     # Fetch Gateway tool definitions inside the context so the connection is active
     with mcp_client:
         tools = mcp_client.list_tools_sync()
+    tools = _wrap_tools_with_logging(position_label, tools)
 
     model = BedrockModel(model_id=model_id)
     
