@@ -7,6 +7,7 @@ ai-*/gateway_agent_base.py
 ai-*/gateway_invoke_handler.py
 ai-*/memory_gateway_agent_base.py
 ai-*/memory_gateway_invoke_handler.py
+ai-*/command_tools.py
 
 # Build artifacts (deploy-all.sh)
 _build/

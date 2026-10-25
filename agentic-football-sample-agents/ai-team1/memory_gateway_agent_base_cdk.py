@@ -21,6 +21,8 @@ from mcp.client.streamable_http import streamablehttp_client
 from bedrock_agentcore.memory.integrations.strands.session_manager import AgentCoreMemorySessionManager
 from bedrock_agentcore.memory.integrations.strands.config import AgentCoreMemoryConfig
 
+from command_tools import COMMAND_TOOLS
+
 
 logger = logging.getLogger()
 logger.setLevel(logging.INFO)
@@ -161,6 +163,8 @@ def create_memory_gateway_agent(
     with mcp_client:
         tools = mcp_client.list_tools_sync()
     tools = _wrap_tools_with_logging(position_label, tools)
+    # Local command tools: the model's final action is a tool call, not raw JSON.
+    tools = [*tools, *COMMAND_TOOLS]
 
     model = BedrockModel(model_id=model_id)
     

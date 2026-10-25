@@ -9,14 +9,56 @@ The session_manager handles memory persistence automatically.
 """
 
 import json
+import os
 from typing import Callable
 from strands import Agent
 from strands.tools.mcp.mcp_client import MCPClient
 
 from agent_base import parse_prompt, team_id_from
+from field_geometry import get_goal_positions, get_pitch_bounds
 from parsing import parse_commands
 from state import summarize_state
 from fallback import FallbackConfig, build_last_resort
+
+COMMAND_TOOL_PREFIX = "cmd_"
+
+
+def extract_tool_commands(messages: list, team_id: int, player_id: int) -> list[dict]:
+    """Return the command produced by the latest successful ``cmd_*`` tool call this turn.
+
+    Walks backwards through the conversation and stops at the user prompt that
+    started the current turn (a user message with a text block), so commands
+    from previous ticks restored by the memory session are never reused.
+    """
+    current_turn = []
+    for message in reversed(messages):
+        content = message.get("content", []) or []
+        if message.get("role") == "user" and any("text" in block for block in content):
+            break
+        current_turn.append(message)
+
+    cmd_tool_ids = set()
+    for message in current_turn:
+        for block in message.get("content", []) or []:
+            tool_use = block.get("toolUse")
+            if tool_use and str(tool_use.get("name", "")).startswith(COMMAND_TOOL_PREFIX):
+                cmd_tool_ids.add(tool_use.get("toolUseId"))
+
+    # current_turn is newest-first, so the first match is the latest command.
+    for message in current_turn:
+        for block in reversed(message.get("content", []) or []):
+            result = block.get("toolResult")
+            if not result or result.get("toolUseId") not in cmd_tool_ids:
+                continue
+            if result.get("status") != "success":
+                continue
+            for item in result.get("content", []) or []:
+                text = item.get("text")
+                if text:
+                    commands = parse_commands(text, team_id, player_id)
+                    if commands:
+                        return commands[:1]
+    return []
 
 
 def create_memory_gateway_invoke_handler(
@@ -46,6 +88,14 @@ def create_memory_gateway_invoke_handler(
         team_id = team_id_from(prompt_data, log, position_label)
         try:
             game_state = prompt_data.get("gameState", {})
+            min_x, max_x, min_y, max_y = get_pitch_bounds(game_state)
+            my_goal_x, opp_goal_x = get_goal_positions(game_state, team_id)
+            os.environ["MATCH_FIELD_MIN_X"] = str(min_x)
+            os.environ["MATCH_FIELD_MAX_X"] = str(max_x)
+            os.environ["MATCH_FIELD_MIN_Y"] = str(min_y)
+            os.environ["MATCH_FIELD_MAX_Y"] = str(max_y)
+            os.environ["MATCH_MY_GOAL_X"] = str(my_goal_x)
+            os.environ["MATCH_OPP_GOAL_X"] = str(opp_goal_x)
 
             # Honor myPlayers from payload if present, otherwise use configured player ID
             my_players = prompt_data.get("myPlayers", [my_player_id])
@@ -62,6 +112,12 @@ def create_memory_gateway_invoke_handler(
                 response = agent(state_summary)
             response_text = str(response)
             log.info(f"{position_label} raw LLM response: {response_text}")
+
+            tool_commands = extract_tool_commands(agent.messages, team_id, effective_pid)
+            if tool_commands:
+                log.info(f"{position_label} command tool returned: {json.dumps(tool_commands)}")
+                yield json.dumps(tool_commands)
+                return
 
             def on_recovered(raw: str) -> None:
                 # The model wrote Python-flavoured JSON (usually `True`/`False`/`None`).

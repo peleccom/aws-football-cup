@@ -11,14 +11,11 @@ import json
 import math
 import logging
 
+from _field_geometry import get_goal_positions, get_pitch_bounds
 from _state_utils import player_idx, split_players
 
 logger = logging.getLogger()
 logger.setLevel(logging.INFO)
-
-GOAL_HOME = {"x": -55, "y": 0}
-GOAL_AWAY = {"x": 55, "y": 0}
-
 
 def _distance(p1: dict, p2: dict) -> float:
     return math.sqrt((p1["x"] - p2["x"]) ** 2 + (p1["y"] - p2["y"]) ** 2)
@@ -59,10 +56,10 @@ def lambda_handler(event, context):
                 })
             }
         
-        # Determine team side (HOME = team 0 defends -x, AWAY = team 1 defends +x)
-        team_side = "HOME" if team_id == 0 else "AWAY"
         my_position = my_player.get("position", {"x": 0, "y": 0})
-        my_goal = GOAL_HOME if team_side == "HOME" else GOAL_AWAY
+        my_goal_x, _ = get_goal_positions(game_state, team_id)
+        _, half_x, _, _ = get_pitch_bounds(game_state)
+        my_goal = {"x": my_goal_x, "y": 0}
         
         ball_pos = ball.get("position", {"x": 0, "y": 0})
         ball_possession_player_id = ball.get("possessionAgentId", "")
@@ -77,10 +74,12 @@ def lambda_handler(event, context):
             dist_to_me = _distance(pos, my_position)
 
             # Threat score: closer to goal = more dangerous
-            goal_threat = max(0, 1.0 - (dist_to_goal / 80.0))
+            goal_threat = max(0, 1.0 - (dist_to_goal / max(half_x * 1.45, 1.0)))
 
             # Ball proximity bonus
-            ball_bonus = 0.3 if dist_to_ball < 10 else (0.15 if dist_to_ball < 20 else 0)
+            near_ball = max(half_x * (10.0 / 55.0), 0.8)
+            support_ball = max(half_x * (20.0 / 55.0), 1.5)
+            ball_bonus = 0.3 if dist_to_ball < near_ball else (0.15 if dist_to_ball < support_ball else 0)
 
             # Has ball bonus
             has_ball = str(opp_player_id) in str(ball_possession_player_id)
@@ -106,7 +105,7 @@ def lambda_handler(event, context):
             "body": json.dumps({
                 "threats": threats,
                 "recommended_mark": top_threat,
-                "action": "MARK" if top_threat and top_threat["distance_to_me"] < 30 else "INTERCEPT",
+                "action": "MARK" if top_threat and top_threat["distance_to_me"] < max(half_x * (30.0 / 55.0), 2.0) else "INTERCEPT",
             }),
         }
         

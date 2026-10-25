@@ -70,6 +70,15 @@ MEMORY_GATEWAY_BASE_SRC = SCRIPT_DIR / "memory_gateway_agent_base_cdk.py"
 MEMORY_GATEWAY_BASE_NAME = "memory_gateway_agent_base.py"
 INVOKE_HANDLER_SRC = SCRIPT_DIR / "memory_gateway_invoke_handler.py"
 INVOKE_HANDLER_NAME = "memory_gateway_invoke_handler.py"
+# Local cmd_* Strands tools imported by memory_gateway_agent_base.
+COMMAND_TOOLS_SRC = SCRIPT_DIR / "command_tools.py"
+COMMAND_TOOLS_NAME = "command_tools.py"
+FIELD_GEOMETRY_SRC = SCRIPT_DIR / "field_geometry.py"
+FIELD_GEOMETRY_NAME = "field_geometry.py"
+STATE_SRC = SCRIPT_DIR / "state.py"
+STATE_NAME = "state.py"
+FALLBACK_SRC = SCRIPT_DIR / "fallback.py"
+FALLBACK_NAME = "fallback.py"
 ALL_AGENTS = ["ai-gk", "ai-def", "ai-mid", "ai-fwd1", "ai-fwd2"]
 agents = ALL_AGENTS
 
@@ -91,7 +100,14 @@ def cleanup():
         lib_copy = agent_dir / "lib"
         if lib_copy.exists():
             rmtree(lib_copy)
-        for name in (MEMORY_GATEWAY_BASE_NAME, INVOKE_HANDLER_NAME):
+        for name in (
+            MEMORY_GATEWAY_BASE_NAME,
+            INVOKE_HANDLER_NAME,
+            COMMAND_TOOLS_NAME,
+            FIELD_GEOMETRY_NAME,
+            STATE_NAME,
+            FALLBACK_NAME,
+        ):
             copy = agent_dir / name
             if copy.exists():
                 copy.unlink()
@@ -306,6 +322,10 @@ try:
         )
         shutil.copy2(MEMORY_GATEWAY_BASE_SRC, agent_dir / MEMORY_GATEWAY_BASE_NAME)
         shutil.copy2(INVOKE_HANDLER_SRC, agent_dir / INVOKE_HANDLER_NAME)
+        shutil.copy2(COMMAND_TOOLS_SRC, agent_dir / COMMAND_TOOLS_NAME)
+        shutil.copy2(FIELD_GEOMETRY_SRC, agent_dir / FIELD_GEOMETRY_NAME)
+        shutil.copy2(STATE_SRC, agent_dir / STATE_NAME)
+        shutil.copy2(FALLBACK_SRC, agent_dir / FALLBACK_NAME)
 
         _injected.append(agent_dir)
         print(f"  Ready: {agent_dir}")

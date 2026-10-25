@@ -10,14 +10,12 @@ import json
 import math
 import logging
 
+from _field_geometry import get_goal_positions, get_pitch_bounds
 from _state_utils import player_idx, split_players
 
 logger = logging.getLogger()
 logger.setLevel(logging.INFO)
 
-# Goal center positions
-GOAL_HOME = {"x": -55, "y": 0}  # HOME team's goal
-GOAL_AWAY = {"x": 55, "y": 0}   # AWAY team's goal
 GOAL_HALF_WIDTH = 5.0  # approximate half-width of goal
 
 
@@ -70,44 +68,45 @@ def lambda_handler(event, context):
         
         shooter_pos = shooter.get("position", {"x": 0, "y": 0})
         
+        _, half_x, _, _ = get_pitch_bounds(game_state)
+        my_goal_x, opp_goal_x = get_goal_positions(game_state, team_id)
+
         # If goalkeeper not found, use default position
         if goalkeeper:
-            gk_pos = goalkeeper.get("position", {"x": 55 if team_id == 0 else -55, "y": 0})
+            gk_pos = goalkeeper.get("position", {"x": opp_goal_x, "y": 0})
         else:
-            gk_pos = {"x": 55 if team_id == 0 else -55, "y": 0}
+            gk_pos = {"x": opp_goal_x, "y": 0}
         
         blocker_positions = [blocker.get("position", {"x": 0, "y": 0}) for blocker in blockers]
         
-        # Determine team side
-        team_side = "HOME" if team_id == 0 else "AWAY"
-        
-        # Target goal (opponent's goal)
-        goal = GOAL_AWAY if team_side == "HOME" else GOAL_HOME
+        goal = {"x": opp_goal_x, "y": 0}
 
         dist_to_goal = _distance(shooter_pos, goal)
         dist_gk_to_goal = _distance(gk_pos, goal)
 
         # Angle factor: wider angle = better chance
         dy = abs(shooter_pos["y"])
-        angle_to_goal = math.atan2(GOAL_HALF_WIDTH, dist_to_goal)
+        goal_half_width = max(0.6, half_x * (GOAL_HALF_WIDTH / 55.0))
+        angle_to_goal = math.atan2(goal_half_width, dist_to_goal)
         angle_factor = min(1.0, angle_to_goal / 0.15)
 
         # Distance factor: closer = better
-        distance_factor = max(0.0, 1.0 - (dist_to_goal / 55.0))
+        distance_factor = max(0.0, 1.0 - (dist_to_goal / max(half_x, 1.0)))
 
         # GK positioning factor: GK off-center = better chance
         gk_offset = abs(gk_pos["y"])
-        gk_factor = min(1.0, gk_offset / 8.0) * 0.3
+        gk_factor = min(1.0, gk_offset / max(half_x * (8.0 / 55.0), 0.5)) * 0.3
 
         # GK distance factor: GK far from goal = better
-        gk_dist_factor = min(1.0, dist_gk_to_goal / 15.0) * 0.2
+        gk_dist_factor = min(1.0, dist_gk_to_goal / max(half_x * (15.0 / 55.0), 1.0)) * 0.2
 
         # Blocker penalty
         blocker_penalty = 0.0
         for b in blocker_positions:
             b_dist = _distance(shooter_pos, b)
-            if b_dist < 10:
-                blocker_penalty += (10 - b_dist) / 10.0 * 0.15
+            blocker_range = max(half_x * (10.0 / 55.0), 0.8)
+            if b_dist < blocker_range:
+                blocker_penalty += (blocker_range - b_dist) / blocker_range * 0.15
         blocker_penalty = min(blocker_penalty, 0.4)
 
         probability = round(
@@ -117,14 +116,15 @@ def lambda_handler(event, context):
         )
 
         # Recommend aim location based on GK position
-        if gk_pos["y"] > 1:
+        lateral_threshold = max(half_x * (1.0 / 55.0), 0.1)
+        if gk_pos["y"] > lateral_threshold:
             aim = "BL" if shooter_pos["y"] > 0 else "BR"
-        elif gk_pos["y"] < -1:
+        elif gk_pos["y"] < -lateral_threshold:
             aim = "TL" if shooter_pos["y"] > 0 else "TR"
         else:
             aim = "TR" if shooter_pos["y"] <= 0 else "TL"
 
-        recommended_power = round(min(1.0, 0.6 + (dist_to_goal / 80.0)), 2)
+        recommended_power = round(min(1.0, 0.6 + (dist_to_goal / max(half_x * 1.45, 1.0))), 2)
 
         return {
             "statusCode": 200,

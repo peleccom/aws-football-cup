@@ -13,6 +13,7 @@ import json
 import math
 import logging
 
+from _field_geometry import get_pitch_bounds
 from _state_utils import split_players
 
 logger = logging.getLogger()
@@ -68,23 +69,31 @@ def lambda_handler(event, context):
         my_position = my_player.get("position", {"x": 0, "y": 0})
         opponent_positions = [opp.get("position", {"x": 0, "y": 0}) for opp in opponents]
         
-        # Determine team side
-        team_side = "HOME" if team_id == 0 else "AWAY"
+        min_x, max_x, min_y, max_y = get_pitch_bounds(game_state)
+        pitch_half_x = max(abs(min_x), abs(max_x))
 
         # Define zone x-ranges based on team side
-        if team_side == "HOME":
-            zones = {"defense": (-55, -15), "midfield": (-15, 15), "attack": (15, 52)}
+        if team_id == 0:
+            zones = {
+                "defense": (min_x, min_x + pitch_half_x * 0.72),
+                "midfield": (-pitch_half_x * 0.27, pitch_half_x * 0.27),
+                "attack": (pitch_half_x * 0.27, max_x - pitch_half_x * 0.04),
+            }
         else:
-            zones = {"defense": (15, 55), "midfield": (-15, 15), "attack": (-52, -15)}
+            zones = {
+                "defense": (max_x - pitch_half_x * 0.72, max_x),
+                "midfield": (-pitch_half_x * 0.27, pitch_half_x * 0.27),
+                "attack": (min_x + pitch_half_x * 0.04, -pitch_half_x * 0.27),
+            }
 
         x_min, x_max = zones.get(zone, zones["midfield"])
-        y_min, y_max = -30, 30
+        y_min, y_max = min_y, max_y
 
         # Sample grid points and find the one with max distance from opponents
         best_point = None
         best_score = -1
 
-        step = 5
+        step = max(0.5, round(pitch_half_x / 12.0, 1))
         x = x_min
         while x <= x_max:
             y = y_min

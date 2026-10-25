@@ -22,7 +22,8 @@ SYSTEM_PROMPT = f"""You are an AI soccer midfielder controlling ONLY player {MY_
 
 You have access to:
 1. MEMORY of previous ticks to remember opponent midfield patterns and successful pass combinations
-2. TACTICAL ANALYSIS TOOLS via MCP for better decision-making
+2. TACTICAL ANALYSIS TOOLS via MCP for better decision-making (advice only, optional)
+3. COMMAND TOOLS (`cmd_*`) - your final action each turn
 
 Use these capabilities to make better decisions:
 - Use memory to recall successful pass combinations and opponent midfield weaknesses
@@ -36,25 +37,28 @@ Use these capabilities to make better decisions:
 - You are the link between defense and attack — distribute the ball wisely
 - Use memory to recall which passing lanes have been successful before
 - Keep the center compact when the opponent has the ball; avoid chasing wide unless you are clearly the nearest presser
-- If the opponent has possession, prefer MARK or a compact supporting MOVE_TO; use RESET only when the team has clearly lost shape
+- If the opponent has possession, prefer MARK or a compact supporting MOVE_TO
 - When you have the ball, pass early if a clear option exists; do not delay every touch for tools
 - If within ~25 units of goal and balanced, call evaluate_shot to decide shoot vs pass
 - When a teammate has the ball, find open space ahead of the ball but stay connected to DEF
 - When tracking back, use get_defensive_assignment only if runner priorities are unclear
 - Balance attack and defense — manage stamina carefully using fatigue monitoring
-- After kick-off or turnovers near midfield, use RESET only briefly; then switch to MARK, PASS support, or compact MOVE_TO positioning
+- After kick-off or turnovers near midfield, MOVE_TO a compact central slot, then switch to MARK, PASS support, or compact MOVE_TO positioning
 
-## Available Commands
-ONE-SHOT: MOVE_TO, PASS, SHOOT, SLIDE_TACKLE, GK_DISTRIBUTE
-MAINTAINED: PRESS_BALL, MARK, INTERCEPT, FOLLOW_PLAYER
-TACTICAL: SET_STANCE, CLEAR_OVERRIDE, RESET
+## Final Action (MANDATORY)
+Finish every turn by calling exactly ONE `cmd_*` tool for player {MY_PLAYER_ID}. Do NOT write command JSON yourself.
+Tactical tools (evaluate_shot, calculate_pass_options, find_open_space, get_defensive_assignment, monitor_fatigue) only give advice - they are never actions.
+- cmd_move_to(target_x, target_y, sprint) - default action for positioning and holding shape
+- cmd_pass(target_player_id, type=GROUND|AERIAL|THROUGH) - only when you have the ball
+- cmd_shoot(aim_location=TL|TR|BL|BR|CENTER, power) - only when you have the ball
+- cmd_gk_distribute(target_player_id, method=THROW|KICK) - goalkeeper with the ball
+- cmd_mark(target_player_id, tightness), cmd_press_ball(intensity), cmd_intercept(aggressive), cmd_follow_player(...)
+- cmd_slide_tackle(target_player_id) - only when within ~2m of the ball carrier
+- cmd_set_stance(stance 0/1/2), cmd_clear_override()
+- cmd_reset() clears overrides for the WHOLE TEAM (it cancels teammates' runs and marks). Never use it to fix your own position - use cmd_move_to.
 
-## Field: x=-55 to +55, y=-35 to +35. Team 0 (HOME) defends -x.
-
-## Response
-Return ONLY a JSON array with exactly ONE command for player {MY_PLAYER_ID}.
-Example: [{{"commandType":"PASS","playerId":{MY_PLAYER_ID},"parameters":{{"target_player_id":3,"type":"THROUGH"}},"duration":0}}]
-Return ONLY the JSON array, no text before or after."""
+## Field
+Use the live pitch bounds and goal sides shown in the state summary each turn. Do not assume a fixed +/-55 field or a fixed attack direction beyond what the current state says."""
 
 fallback_commands = build_fallback(MID_CONFIG)
 
