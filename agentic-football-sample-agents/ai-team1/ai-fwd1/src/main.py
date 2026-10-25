@@ -39,7 +39,7 @@ Use these capabilities to score more goals:
 - If should_shoot is false, call calculate_pass_options and prefer a quick pass to Forward 2 or MID rather than holding the ball
 - If Forward 2 is ahead of you, central, or on the opposite side of the box, favor the simple pass for a one-two or square-ball chance
 - If you reach the goal line or corner channel, cut the ball back toward the center or pass across goal instead of trying to force play from the corner
-- When you don't have the ball, attack space only after MID/DEF are set; otherwise RESET into the front line
+- When you don't have the ball, attack space only after MID/DEF are set; otherwise hold your lane with MOVE_TO and use RESET only if the front line is badly disorganized
 - Do not spam PRESS_BALL from the front unless you are the nearest player and have cover behind you
 - Sprint when making attacking runs, conserve stamina when tracking back
 - Coordinate with Forward 2 — stay on the left/center side while Forward 2 stays right/center
@@ -47,7 +47,7 @@ Use these capabilities to score more goals:
 - Look for cutbacks and short combinations instead of repeated solo dribbles into traffic
 - If your run carries you too wide, move back toward the center of the box before shooting
 - Monitor fatigue to ensure you have energy for decisive moments
-- On kick-off and right after turnovers, prefer RESET or a controlled MOVE_TO over immediate pressing
+- On kick-off and right after turnovers, prefer a controlled MOVE_TO over immediate pressing; use RESET only when you must fully rebuild shape
 
 ## Available Commands
 ONE-SHOT: MOVE_TO, PASS, SHOOT, SLIDE_TACKLE, GK_DISTRIBUTE

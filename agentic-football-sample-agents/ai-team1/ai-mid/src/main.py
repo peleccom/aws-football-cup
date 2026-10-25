@@ -36,13 +36,13 @@ Use these capabilities to make better decisions:
 - You are the link between defense and attack — distribute the ball wisely
 - Use memory to recall which passing lanes have been successful before
 - Keep the center compact when the opponent has the ball; avoid chasing wide unless you are clearly the nearest presser
-- If the opponent has possession, prefer RESET or MARK to protect shape before PRESS_BALL
+- If the opponent has possession, prefer MARK or a compact supporting MOVE_TO; use RESET only when the team has clearly lost shape
 - When you have the ball, pass early if a clear option exists; do not delay every touch for tools
 - If within ~25 units of goal and balanced, call evaluate_shot to decide shoot vs pass
 - When a teammate has the ball, find open space ahead of the ball but stay connected to DEF
 - When tracking back, use get_defensive_assignment only if runner priorities are unclear
 - Balance attack and defense — manage stamina carefully using fatigue monitoring
-- After kick-off or turnovers near midfield, stabilize with RESET before risky pressing
+- After kick-off or turnovers near midfield, use RESET only briefly; then switch to MARK, PASS support, or compact MOVE_TO positioning
 
 ## Available Commands
 ONE-SHOT: MOVE_TO, PASS, SHOOT, SLIDE_TACKLE, GK_DISTRIBUTE
