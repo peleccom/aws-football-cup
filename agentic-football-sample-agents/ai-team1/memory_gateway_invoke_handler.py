@@ -61,6 +61,7 @@ def create_memory_gateway_invoke_handler(
             with mcp_client:
                 response = agent(state_summary)
             response_text = str(response)
+            log.info(f"{position_label} raw LLM response: {response_text}")
 
             def on_recovered(raw: str) -> None:
                 # The model wrote Python-flavoured JSON (usually `True`/`False`/`None`).
