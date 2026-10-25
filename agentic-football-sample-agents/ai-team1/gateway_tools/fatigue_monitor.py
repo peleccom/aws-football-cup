@@ -7,6 +7,8 @@ or make substitutions based on fatigue patterns.
 import json
 import logging
 
+from _state_utils import split_players
+
 logger = logging.getLogger()
 logger.setLevel(logging.INFO)
 
@@ -32,13 +34,7 @@ def lambda_handler(event, context):
         logger.info(f"Fatigue monitor called for team {team_id}, player {player_id}")
         
         # Extract player data from game state
-        players = game_state.get("players", [])
-        target_player = None
-        
-        for player in players:
-            if player.get("playerId") == player_id and player.get("teamId") == team_id:
-                target_player = player
-                break
+        target_player, _, _ = split_players(game_state, team_id, player_id)
         
         if not target_player:
             return {

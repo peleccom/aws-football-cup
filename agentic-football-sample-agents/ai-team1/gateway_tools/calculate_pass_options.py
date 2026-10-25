@@ -10,6 +10,8 @@ import json
 import math
 import logging
 
+from _state_utils import player_idx, split_players
+
 logger = logging.getLogger()
 logger.setLevel(logging.INFO)
 
@@ -45,22 +47,7 @@ def _interception_risk(passer: dict, receiver: dict, opponents: list[dict]) -> f
 
 def _extract_player_data(game_state: dict, team_id: int, player_id: int):
     """Extract relevant player data from game_state."""
-    players = game_state.get("players", [])
-    
-    # Find the requesting player and teammates
-    passer = None
-    teammates = []
-    opponents = []
-    
-    for player in players:
-        if player.get("playerId") == player_id and player.get("teamId") == team_id:
-            passer = player
-        elif player.get("teamId") == team_id:
-            teammates.append(player)
-        else:
-            opponents.append(player)
-    
-    return passer, teammates, opponents
+    return split_players(game_state, team_id, player_id)
 
 
 def lambda_handler(event, context):
@@ -96,7 +83,7 @@ def lambda_handler(event, context):
 
         options = []
         for tm in teammates:
-            if tm.get("playerId") == player_id:
+            if player_idx(tm) == player_id:
                 continue  # Skip self
                 
             tm_pos = tm.get("position", {"x": 0, "y": 0})
@@ -105,7 +92,7 @@ def lambda_handler(event, context):
             success = round(max(0.05, 1.0 - risk - (dist / 120.0)), 2)
 
             options.append({
-                "player_id": tm.get("playerId", -1),
+                "player_id": player_idx(tm),
                 "distance": dist,
                 "interception_risk": round(risk, 2),
                 "success_probability": success,

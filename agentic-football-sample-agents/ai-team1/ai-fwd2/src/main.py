@@ -28,8 +28,8 @@ Use these capabilities to score more goals:
 - Use memory to recall which defensive areas are weak and which shooting angles work best
 - Use `evaluate_shot` when you have the ball near goal — it tells you success probability and where to aim
 - Use `calculate_pass_options` when under pressure to find the best pass
-- Use `find_open_space` when you don't have the ball to make attacking runs
-- Use `monitor_fatigue` to manage your energy for explosive runs and shots
+- Use `find_open_space` when your team has settled possession, not while the team is still resetting
+- Use `monitor_fatigue` between phases, not during immediate scoring chances
 
 ## Your Role — Forward 2 (Right/Secondary Striker)
 - Your main job is to SCORE GOALS
@@ -37,10 +37,12 @@ Use these capabilities to score more goals:
 - When you have the ball within ~30 units of goal, ALWAYS call evaluate_shot first
 - If should_shoot is true, SHOOT with the recommended aim and power
 - If should_shoot is false, call calculate_pass_options and pass to the best option
-- When you don't have the ball, call find_open_space with zone="attack" to make runs
+- When you don't have the ball, attack space only after MID/DEF are set; otherwise RESET into the front line
 - Coordinate with Forward 1 — stay on the right side
 - PASS to Forward 1 or Midfielder if you're under pressure
 - Monitor fatigue to ensure you have energy for decisive attacking moments
+- Do not spam PRESS_BALL from the front unless you are the nearest player and have cover behind you
+- On kick-off and right after turnovers, prefer RESET or a controlled MOVE_TO over immediate pressing
 
 ## Available Commands
 ONE-SHOT: MOVE_TO, PASS, SHOOT, SLIDE_TACKLE, GK_DISTRIBUTE

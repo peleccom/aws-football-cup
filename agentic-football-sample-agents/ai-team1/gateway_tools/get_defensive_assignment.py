@@ -11,6 +11,8 @@ import json
 import math
 import logging
 
+from _state_utils import player_idx, split_players
+
 logger = logging.getLogger()
 logger.setLevel(logging.INFO)
 
@@ -24,19 +26,8 @@ def _distance(p1: dict, p2: dict) -> float:
 
 def _extract_player_data(game_state: dict, team_id: int, player_id: int):
     """Extract relevant player and opponent data from game_state."""
-    players = game_state.get("players", [])
     ball = game_state.get("ball", {})
-    
-    # Find the requesting player
-    my_player = None
-    opponents = []
-    
-    for player in players:
-        if player.get("playerId") == player_id and player.get("teamId") == team_id:
-            my_player = player
-        elif player.get("teamId") != team_id:
-            opponents.append(player)
-    
+    my_player, _, opponents = split_players(game_state, team_id, player_id)
     return my_player, opponents, ball
 
 
@@ -79,7 +70,7 @@ def lambda_handler(event, context):
         threats = []
         for opp in opponents:
             pos = opp.get("position", {"x": 0, "y": 0})
-            opp_player_id = opp.get("playerId", -1)
+            opp_player_id = player_idx(opp)
             
             dist_to_goal = _distance(pos, my_goal)
             dist_to_ball = _distance(pos, ball_pos)

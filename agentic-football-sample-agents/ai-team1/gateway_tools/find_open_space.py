@@ -13,6 +13,8 @@ import json
 import math
 import logging
 
+from _state_utils import split_players
+
 logger = logging.getLogger()
 logger.setLevel(logging.INFO)
 
@@ -29,18 +31,7 @@ def _min_opponent_distance(x: float, y: float, opponents: list[dict]) -> float:
 
 def _extract_player_data(game_state: dict, team_id: int, player_id: int):
     """Extract relevant player data from game_state."""
-    players = game_state.get("players", [])
-    
-    # Find the requesting player and opponents
-    my_player = None
-    opponents = []
-    
-    for player in players:
-        if player.get("playerId") == player_id and player.get("teamId") == team_id:
-            my_player = player
-        elif player.get("teamId") != team_id:
-            opponents.append(player)
-    
+    my_player, _, opponents = split_players(game_state, team_id, player_id)
     return my_player, opponents
 
 

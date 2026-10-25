@@ -10,6 +10,8 @@ import json
 import math
 import logging
 
+from _state_utils import player_idx, split_players
+
 logger = logging.getLogger()
 logger.setLevel(logging.INFO)
 
@@ -25,21 +27,15 @@ def _distance(p1: dict, p2: dict) -> float:
 
 def _extract_player_data(game_state: dict, team_id: int, player_id: int):
     """Extract relevant player data from game_state."""
-    players = game_state.get("players", [])
-    
-    # Find the shooter and opponents
-    shooter = None
+    shooter, _, opponents = split_players(game_state, team_id, player_id)
     goalkeeper = None
     blockers = []
-    
-    for player in players:
-        if player.get("playerId") == player_id and player.get("teamId") == team_id:
-            shooter = player
-        elif player.get("teamId") != team_id:
-            if player.get("playerId") == 0:  # Goalkeeper is player 0
-                goalkeeper = player
-            else:
-                blockers.append(player)
+
+    for player in opponents:
+        if player_idx(player) == 0:  # Goalkeeper is player 0
+            goalkeeper = player
+        else:
+            blockers.append(player)
     
     return shooter, goalkeeper, blockers
 
