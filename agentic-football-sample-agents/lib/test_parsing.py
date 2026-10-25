@@ -113,6 +113,19 @@ def test_target_player_alias_is_preserved():
     assert cmds[0]["parameters"]["target_player"] == 2
 
 
+def test_move_to_xy_aliases_are_preserved():
+    cmds = parse_commands(
+        '[{"commandType":"MOVE_TO","parameters":{"x":18.0,"y":-14.0}}]',
+        TEAM_ID,
+        MY_PLAYER_ID,
+    )
+    assert len(cmds) == 1
+    assert cmds[0]["parameters"]["target_x"] == 18.0
+    assert cmds[0]["parameters"]["target_y"] == -14.0
+    assert cmds[0]["parameters"]["x"] == 18.0
+    assert cmds[0]["parameters"]["y"] == -14.0
+
+
 def test_junk_still_yields_nothing():
     # Recovery must not invent commands out of prose — the fallback should still run.
     assert parse_commands("I think we should attack down the left", TEAM_ID, MY_PLAYER_ID) == []

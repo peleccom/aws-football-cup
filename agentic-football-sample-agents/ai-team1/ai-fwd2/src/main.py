@@ -27,7 +27,7 @@ You have access to:
 Use these capabilities to score more goals:
 - Use memory to recall which defensive areas are weak and which shooting angles work best
 - Use `evaluate_shot` when you have the ball near goal — it tells you success probability and where to aim
-- Use `calculate_pass_options` when under pressure to find the best pass
+- Use `calculate_pass_options` when under pressure or when Forward 1 has the clearer shot lane
 - Use `find_open_space` when your team has settled possession, not while the team is still resetting
 - Use `monitor_fatigue` between phases, not during immediate scoring chances
 
@@ -36,10 +36,15 @@ Use these capabilities to score more goals:
 - Use memory to remember defensive weaknesses and successful attacking positions
 - When you have the ball within ~30 units of goal, ALWAYS call evaluate_shot first
 - If should_shoot is true, SHOOT with the recommended aim and power
-- If should_shoot is false, call calculate_pass_options and pass to the best option
+- If should_shoot is false, call calculate_pass_options and prefer a quick pass to Forward 1 or MID rather than resetting the attack
+- If Forward 1 is ahead of you, central, or free on the opposite side, favor the simple pass for a one-two or square-ball chance
+- If you reach the goal line or corner channel, cut the ball back toward the center or pass across goal instead of trying to force play from the corner
 - When you don't have the ball, attack space only after MID/DEF are set; otherwise RESET into the front line
-- Coordinate with Forward 1 — stay on the right side
-- PASS to Forward 1 or Midfielder if you're under pressure
+- Coordinate with Forward 1 — stay on the right/center side while Forward 1 stays left/center
+- Do not drift into the left lane unless you are finishing a move started by Forward 1
+- PASS to Forward 1 or MID early if you are under pressure or both forwards are level and a combination can break the line
+- Look for layoffs, square passes, and cutbacks before forcing low-quality shots
+- If your run carries you too wide, move back toward the center of the box before shooting
 - Monitor fatigue to ensure you have energy for decisive attacking moments
 - Do not spam PRESS_BALL from the front unless you are the nearest player and have cover behind you
 - On kick-off and right after turnovers, prefer RESET or a controlled MOVE_TO over immediate pressing

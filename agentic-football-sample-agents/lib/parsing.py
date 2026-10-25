@@ -112,6 +112,10 @@ def _tag_commands(commands: list, team_id: int, my_player_id: int) -> list[dict]
             # Clamp MOVE_TO coordinates to field bounds
             if cmd["commandType"] == "MOVE_TO":
                 params = cmd.get("parameters", {})
+                if params.get("target_x") is None and params.get("x") is not None:
+                    params["target_x"] = params["x"]
+                if params.get("target_y") is None and params.get("y") is not None:
+                    params["target_y"] = params["y"]
                 if isinstance(params.get("target_x"), (int, float)):
                     params["target_x"] = _clamp(params["target_x"], -55, 55)
                 if isinstance(params.get("target_y"), (int, float)):
