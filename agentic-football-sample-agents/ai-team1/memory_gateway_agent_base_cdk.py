@@ -21,7 +21,7 @@ from mcp.client.streamable_http import streamablehttp_client
 from bedrock_agentcore.memory.integrations.strands.session_manager import AgentCoreMemorySessionManager
 from bedrock_agentcore.memory.integrations.strands.config import AgentCoreMemoryConfig
 
-from command_tools import COMMAND_TOOLS
+from command_tools import command_tools_for_position
 
 
 logger = logging.getLogger()
@@ -207,7 +207,12 @@ def create_memory_gateway_agent(
         tools = _wrap_tools_with_logging(position_label, tools)
     else:
         logger.info(f"{position_label} gateway tools disabled for lower latency")
-    tools = [*tools, *COMMAND_TOOLS]
+    command_tools = command_tools_for_position(position_label)
+    logger.info(
+        f"{position_label} loaded command tools: "
+        f"{[getattr(tool, 'tool_name', getattr(tool, '__name__', type(tool).__name__)) for tool in command_tools]}"
+    )
+    tools = [*tools, *command_tools]
 
     agent = SessionScopedAgent(system_prompt, tools, position_label, model_id, enable_memory)
 

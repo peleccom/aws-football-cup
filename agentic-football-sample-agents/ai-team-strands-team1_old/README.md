@@ -46,7 +46,7 @@ Key details:
 ```
 agents/
 ├── lib/                          # Shared library (unchanged)
-└── ai-team-strands-team1/
+└── ai-team-st-team1/
     ├── ai-gk/                    # Goalkeeper  (player 0) — Nova Micro + Memory + Tools
     ├── ai-def/                   # Defender    (player 1) — Nova Lite  + Memory + Tools
     ├── ai-mid/                   # Midfielder  (player 2) — Nova Pro   + Memory + Tools

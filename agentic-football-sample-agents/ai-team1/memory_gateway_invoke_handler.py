@@ -15,12 +15,20 @@ from strands import Agent
 from strands.tools.mcp.mcp_client import MCPClient
 
 from agent_base import parse_prompt, team_id_from
-from field_geometry import get_goal_positions, get_pitch_bounds
+from field_geometry import get_pitch_bounds
 from parsing import parse_commands
 from state import summarize_state
 from fallback import FallbackConfig, build_last_resort
 
 COMMAND_TOOL_PREFIX = "cmd_"
+
+# The pitch is a fixed coordinate system, so publish the MOVE_TO clamp bounds
+# once at import time instead of recomputing + rewriting them every tick.
+_MIN_X, _MAX_X, _MIN_Y, _MAX_Y = get_pitch_bounds()
+os.environ["MATCH_FIELD_MIN_X"] = str(_MIN_X)
+os.environ["MATCH_FIELD_MAX_X"] = str(_MAX_X)
+os.environ["MATCH_FIELD_MIN_Y"] = str(_MIN_Y)
+os.environ["MATCH_FIELD_MAX_Y"] = str(_MAX_Y)
 
 
 def _match_session_id(payload: dict, prompt_data: dict, context) -> str | None:
@@ -74,6 +82,12 @@ def extract_tool_commands(messages: list, team_id: int, player_id: int) -> list[
     return []
 
 
+def _limit_to_one_command(commands: list[dict], log, position_label: str, source: str) -> list[dict]:
+    if len(commands) > 1:
+        log.warn(f"{position_label} produced {len(commands)} commands from {source}; keeping only the first command")
+    return commands[:1]
+
+
 def create_memory_gateway_invoke_handler(
     app,
     agent: Agent,
@@ -108,14 +122,6 @@ def create_memory_gateway_invoke_handler(
             else:
                 os.environ.pop("MATCH_SESSION_ID", None)
                 log.warn(f"{position_label} no match session id found; memory falls back to team-scoped session")
-            min_x, max_x, min_y, max_y = get_pitch_bounds(game_state)
-            my_goal_x, opp_goal_x = get_goal_positions(game_state, team_id)
-            os.environ["MATCH_FIELD_MIN_X"] = str(min_x)
-            os.environ["MATCH_FIELD_MAX_X"] = str(max_x)
-            os.environ["MATCH_FIELD_MIN_Y"] = str(min_y)
-            os.environ["MATCH_FIELD_MAX_Y"] = str(max_y)
-            os.environ["MATCH_MY_GOAL_X"] = str(my_goal_x)
-            os.environ["MATCH_OPP_GOAL_X"] = str(opp_goal_x)
 
             # Honor myPlayers from payload if present, otherwise use configured player ID
             my_players = prompt_data.get("myPlayers", [my_player_id])
@@ -136,6 +142,7 @@ def create_memory_gateway_invoke_handler(
 
             tool_commands = extract_tool_commands(agent.messages, team_id, effective_pid)
             if tool_commands:
+                tool_commands = _limit_to_one_command(tool_commands, log, position_label, "command tool")
                 log.info(f"{position_label} command tool returned: {json.dumps(tool_commands)}")
                 yield json.dumps(tool_commands)
                 return
@@ -149,6 +156,7 @@ def create_memory_gateway_invoke_handler(
             commands = parse_commands(response_text, team_id, effective_pid, on_recovered)
 
             if commands:
+                commands = _limit_to_one_command(commands, log, position_label, "raw response")
                 log.info(f"LLM+memory+tools returned {len(commands)} commands: "
                          f"{[c.get('commandType') for c in commands]}")
                 yield json.dumps(commands)

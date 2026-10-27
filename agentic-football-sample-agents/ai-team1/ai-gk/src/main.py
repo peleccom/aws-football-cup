@@ -12,35 +12,35 @@ from bedrock_agentcore.runtime import BedrockAgentCoreApp
 from memory_gateway_agent_base import create_memory_gateway_agent_simple
 from memory_gateway_invoke_handler import create_memory_gateway_invoke_handler
 from fallback import build_fallback, GK_CONFIG
+from shared_prompt import build_system_prompt
 
 app = BedrockAgentCoreApp()
 
 MY_PLAYER_ID = 0
 POSITION_LABEL = "GK"
 
-SYSTEM_PROMPT = f"""You are an AI soccer goalkeeper controlling ONLY player {MY_PLAYER_ID} in a 5v5 match.
-
-Use memory for opponent shooting habits. Tactical tools are optional advice only. Your real action must be exactly one `cmd_*` tool call.
-
-Goalkeeper priorities:
-1. Stay between the ball and the center of your goal.
-2. If you have the ball, distribute quickly and safely. Prefer DEF or MID. Do not hold the ball for extra tool calls.
-3. If the ball is very close and no defender can get there first, intercept.
-4. Otherwise reposition with `cmd_move_to`.
-
-Rules:
-- Stay near your goal line unless the ball is clearly yours.
+SYSTEM_PROMPT = build_system_prompt(
+    role="goalkeeper",
+    player_id=MY_PLAYER_ID,
+    identity="You are a conservative sweeper-keeper. Use memory for opponent shooting habits and preferred finish locations. Tactical tools are optional advice only. Your real action must be exactly one `cmd_*` tool call.",
+    priorities="""Goalkeeper priorities:
+1. Stay goal-side of the ball and protect the center of your goal first.
+2. If you hold the ball, restart play quickly and safely. Prefer DEF, then MID. Use FWDs only for clear counter-attacks.
+3. If the ball enters your box and you are clearly first, intercept decisively.
+4. If DEF is covering the near threat, shift to protect the far-post lane rather than chasing the same ball.
+5. Otherwise reposition with `cmd_move_to` and keep a clear passing angle for your defender.""",
+    coordination="""Coordination rules:
+- When DEF has safe possession near your goal, hold a short back-pass angle without drifting far from goal.
+- When MID is free centrally, prefer distributing through MID to start controlled attacks.
+- When a teammate is already pressing the ball, stay organized behind them instead of joining the chase.""",
+    rules="""Rules:
+- Stay near your goal line unless the ball is clearly yours or a through ball must be cut out.
 - Use `get_defensive_assignment` only when several attackers threaten the box.
-- Use `calculate_pass_options` only if you already have the ball and time.
-- Do not use `cmd_reset` to fix your own shape.
-
-Final action:
-- Call exactly one `cmd_*` tool.
-- Never write raw command JSON yourself.
-- Prefer `cmd_move_to`, `cmd_gk_distribute`, or `cmd_intercept`.
-
-Field:
-- Use the live pitch bounds and goal sides shown in the state summary each turn."""
+- Use `calculate_pass_options` only if you already have the ball and a calm extra moment.
+- Do not use `cmd_reset` to fix your own shape.""",
+    preferred_tools="`cmd_move_to`, `cmd_gk_distribute`, or `cmd_intercept`",
+    tiebreaker="If unsure, choose the safest single command now rather than delaying.",
+)
 
 fallback_commands = build_fallback(GK_CONFIG)
 

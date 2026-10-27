@@ -17,6 +17,26 @@ Following the balanced team pattern without gateway/memory postfix:
 - `ai_fwd1_agent`
 - `ai_fwd2_agent`
 
+## Field Coordinate System
+
+The pitch is a **fixed** coordinate system (constant across ticks and matches), so
+agents use hardcoded geometry rather than inferring it from live state each turn:
+
+- `x` ranges from `-55` to `+55`
+- `y` ranges from `-35` to `+35`
+
+Goal sides / attack direction are fixed by team:
+
+| Team | Attacks toward | Own goal | Opponent goal |
+|------|----------------|----------|---------------|
+| Team 0 (HOME) | `+x` | `x = -55` | `x = +55` |
+| Team 1 (AWAY) | `-x` | `x = +55` | `x = -55` |
+
+These constants live in `field_geometry.py` (`get_pitch_bounds()` /
+`get_goal_positions(team_id)`) and the gateway `gateway_tools/_field_geometry.py`.
+A correct state summary reads:
+`Pitch: x=-55.0..55.0, y=-35.0..35.0 | Your goal at x=-55.0 | Opponent goal at x=55.0 | Attack +x` (HOME; mirror for AWAY).
+
 ## Tools Available
 
 ### Existing Tools

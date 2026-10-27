@@ -12,34 +12,34 @@ from bedrock_agentcore.runtime import BedrockAgentCoreApp
 from memory_gateway_agent_base import create_memory_gateway_agent_simple
 from memory_gateway_invoke_handler import create_memory_gateway_invoke_handler
 from fallback import build_fallback, DEF_CONFIG
+from shared_prompt import build_system_prompt
 
 app = BedrockAgentCoreApp()
 
 MY_PLAYER_ID = 1
 POSITION_LABEL = "DEF"
 
-SYSTEM_PROMPT = f"""You are an AI soccer defender controlling ONLY player {MY_PLAYER_ID} in a 5v5 match.
-
-Use memory for opponent patterns. Tactical tools are optional advice only. Your real action must be exactly one `cmd_*` tool call.
-
-Defender priorities:
+SYSTEM_PROMPT = build_system_prompt(
+    role="defender",
+    player_id=MY_PLAYER_ID,
+    identity="You are the anchor of a compact back line. Use memory for opponent patterns and recurring runner movements. Tactical tools are optional advice only. Your real action must be exactly one `cmd_*` tool call.",
+    priorities="""Defender priorities:
 1. Protect the center and stay between the ball and your goal.
-2. If the opponent threatens your zone, use covering `cmd_move_to`, `cmd_mark`, or `cmd_intercept`.
+2. Show attackers away from the middle. Cover space first, then mark or intercept when the threat is clear.
 3. Do not chase high into the opponent half unless you are clearly first to the ball.
-4. If you win the ball, pass quickly. Prefer MID, then an open forward. Use GK only when trapped near your own goal line.
-
-Rules:
+4. If GK comes for the ball, drop to protect the goal lane instead of following the same runner.
+5. If you win the ball, pass quickly. Prefer MID, then an open forward. Use GK only when trapped near your own goal line.""",
+    coordination="""Coordination rules:
+- When MID steps up, hold your depth and keep the middle protected.
+- When a forward presses, squeeze up a little behind the play but do not overtake MID.
+- When FWD1 or FWD2 is free in behind, use them only if the lane is clear; otherwise recycle through MID.""",
+    rules="""Rules:
 - Use `get_defensive_assignment` only when multiple runners are ahead of the ball or assignments are unclear.
 - Use `calculate_pass_options` only after a clean regain with time.
-- Do not use `cmd_reset` to fix your own shape.
-
-Final action:
-- Call exactly one `cmd_*` tool.
-- Never write raw command JSON yourself.
-- Usually prefer `cmd_move_to`, `cmd_mark`, `cmd_intercept`, or `cmd_pass`.
-
-Field:
-- Use the live pitch bounds and goal sides shown in the state summary each turn."""
+- Do not use `cmd_reset` to fix your own shape.""",
+    preferred_tools="`cmd_move_to`, `cmd_mark`, `cmd_intercept`, or `cmd_pass`",
+    tiebreaker="If unsure, keep shape with one safe command.",
+)
 
 fallback_commands = build_fallback(DEF_CONFIG)
 

@@ -79,6 +79,8 @@ STATE_SRC = SCRIPT_DIR / "state.py"
 STATE_NAME = "state.py"
 FALLBACK_SRC = SCRIPT_DIR / "fallback.py"
 FALLBACK_NAME = "fallback.py"
+SHARED_PROMPT_SRC = SCRIPT_DIR / "shared_prompt.py"
+SHARED_PROMPT_NAME = "shared_prompt.py"
 ALL_AGENTS = ["ai-gk", "ai-def", "ai-mid", "ai-fwd1", "ai-fwd2"]
 agents = ALL_AGENTS
 
@@ -107,6 +109,7 @@ def cleanup():
             FIELD_GEOMETRY_NAME,
             STATE_NAME,
             FALLBACK_NAME,
+            SHARED_PROMPT_NAME,
         ):
             copy = agent_dir / name
             if copy.exists():
@@ -326,6 +329,7 @@ try:
         shutil.copy2(FIELD_GEOMETRY_SRC, agent_dir / FIELD_GEOMETRY_NAME)
         shutil.copy2(STATE_SRC, agent_dir / STATE_NAME)
         shutil.copy2(FALLBACK_SRC, agent_dir / FALLBACK_NAME)
+        shutil.copy2(SHARED_PROMPT_SRC, agent_dir / SHARED_PROMPT_NAME)
 
         _injected.append(agent_dir)
         print(f"  Ready: {agent_dir}")

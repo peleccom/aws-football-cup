@@ -6,7 +6,7 @@ match logs (``x``/``y`` instead of ``target_x``/``target_y``, ``target_player``
 instead of ``target_player_id``, tactical tool names like ``EVALUATE_SHOT``
 emitted as commands).
 
-Each tool:
+Each enabled position-specific tool:
   1. returns a one-element command array (teamId/playerId are added later by
      ``parse_commands`` in the invoke handler), and
   2. asks the agent loop to stop after the current tool batch, so the model is
@@ -17,7 +17,7 @@ Parameter names/enums follow the command spec used by every team prompt:
   MOVE_TO: target_x, target_y, sprint
   PASS: target_player_id, type (GROUND|AERIAL|THROUGH)
   SHOOT: aim_location (TL|TR|BL|BR|CENTER), power (0-1)
-  SLIDE_TACKLE: target_player_id, sprint, distance
+  SLIDE_TACKLE: target_player_id, sprint, distance (0-2; only when within 2 units)
   GK_DISTRIBUTE: target_player_id, method (THROW|KICK)
   PRESS_BALL: intensity (0-1)
   MARK: target_player_id, tightness (LOOSE|TIGHT)
@@ -200,14 +200,18 @@ def cmd_follow_player(
 def cmd_slide_tackle(
     tool_context: ToolContext, target_player_id: int = -1, sprint: bool = True, distance: float = 2.0
 ) -> list[dict]:
-    """FINAL ACTION: risky slide tackle on the ball carrier (only when very close).
+    """FINAL ACTION: risky slide tackle only when the ball carrier is within 2 units.
 
     Args:
         target_player_id: Opponent id, or -1 for the current ball carrier.
         sprint: Sprint into the tackle.
-        distance: Tackle reach distance.
+        distance: Tackle reach distance, clamped to [0, 2].
     """
-    params = {"target_player_id": int(target_player_id), "sprint": bool(sprint), "distance": float(distance)}
+    try:
+        tackle_distance = max(0.0, min(2.0, float(distance)))
+    except (TypeError, ValueError):
+        tackle_distance = 2.0
+    params = {"target_player_id": int(target_player_id), "sprint": bool(sprint), "distance": tackle_distance}
     return _finish(tool_context, "SLIDE_TACKLE", params, 0)
 
 
@@ -262,3 +266,18 @@ COMMAND_TOOLS = [
 ]
 
 COMMAND_TOOL_NAMES = {t.tool_name for t in COMMAND_TOOLS}
+
+# Keep the model's action surface small and role-specific.  The full list is
+# retained for compatibility and as a safe fallback for unknown positions.
+POSITION_COMMAND_TOOLS = {
+    "GK": [cmd_move_to, cmd_gk_distribute, cmd_intercept, cmd_press_ball, cmd_set_stance],
+    "DEF": [cmd_move_to, cmd_pass, cmd_mark, cmd_follow_player, cmd_intercept, cmd_press_ball, cmd_slide_tackle, cmd_set_stance],
+    "MID": [cmd_move_to, cmd_pass, cmd_shoot, cmd_intercept, cmd_press_ball, cmd_set_stance],
+    "FWD1": [cmd_move_to, cmd_pass, cmd_shoot, cmd_press_ball, cmd_set_stance],
+    "FWD2": [cmd_move_to, cmd_pass, cmd_shoot, cmd_press_ball, cmd_set_stance],
+}
+
+
+def command_tools_for_position(position_label: str):
+    """Return only the final-action tools relevant to a position."""
+    return POSITION_COMMAND_TOOLS.get(position_label.upper(), COMMAND_TOOLS)
