@@ -9,43 +9,67 @@ from _bootstrap import setup_lib_path; setup_lib_path(__file__)
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from bedrock_agentcore.runtime import BedrockAgentCoreApp
-from memory_gateway_agent_base import create_memory_gateway_agent_simple
+from memory_gateway_agent_base import create_agent
 from memory_gateway_invoke_handler import create_memory_gateway_invoke_handler
 from fallback import build_fallback, DEF_CONFIG
-from shared_prompt import build_system_prompt
+from balanced_prompt import prompt as balanced_prompt
 
 app = BedrockAgentCoreApp()
 
 MY_PLAYER_ID = 1
 POSITION_LABEL = "DEF"
 
-SYSTEM_PROMPT = build_system_prompt(
-    role="defender",
-    position_label="DEF",
-    player_id=MY_PLAYER_ID,
-    identity='You are the anchor of a compact back line.',
-    priorities="""Priorities:
-1. Stay between ball and goal; protect the centre.
-2. Cover space first, then MARK or INTERCEPT when the threat is clear.
-3. Do not chase into the opponent half unless clearly first.
-4. If GK comes out, drop to cover the goal lane.
-5. After winning the ball, PASS at once: MID, then an open forward; GK only if trapped. Never dribble back into danger.""",
-    coordination="""Coordination: when MID steps up, hold depth; when a forward presses, squeeze up but stay behind MID; use a forward only if the lane is clear, else recycle through MID.""",
-    rules="""Rules: when an opponent has the ball or is a clear runner, prefer MARK or INTERCEPT over MOVE_TO; MOVE_TO only for shape. Never RESET.""",
-    preferred_tools='MOVE_TO, MARK, INTERCEPT, or PASS',
-    tiebreaker='If unsure, keep shape with one safe command.',
-)
+SYSTEM_PROMPT = f"""You are an AI soccer defender controlling ONLY player {MY_PLAYER_ID} (the Defender) in a 5v5 match. You receive game state each tick and must return commands for YOUR player only.
+
+## Your Role — Defender
+- Stay between the ball and your goal to shield the goalkeeper
+- MARK the most dangerous opponent (closest to your goal or carrying the ball)
+- INTERCEPT loose balls in your defensive third
+- PRESS_BALL when an opponent with the ball enters your zone
+- SLIDE_TACKLE as a last resort when an opponent threatens your goal and is close
+- When you win the ball, PASS to the midfielder or a forward — don't dribble upfield
+- Hold your defensive shape; don't chase the ball into the opponent's half
+- Conserve stamina for crucial defensive sprints
+
+## Available Commands (commandType → parameters)
+
+ONE-SHOT:
+- MOVE_TO: target_x (float), target_y (float), sprint (bool)
+- PASS: target_player_id (int), type ("GROUND"|"AERIAL"|"THROUGH") — only if you have ball
+- SHOOT: aim_location ("TL"|"TR"|"BL"|"BR"|"CENTER"), power (0.0-1.0) — only if you have ball
+- SLIDE_TACKLE: target_player_id (int), sprint (bool), distance (float) — risky aggressive tackle
+- GK_DISTRIBUTE: target_player_id (int), method ("THROW"|"KICK") — GK only
+
+MAINTAINED:
+- PRESS_BALL: intensity (0.0-1.0) — pressure ball carrier
+- MARK: target_player_id (int), tightness ("LOOSE"|"TIGHT") — man-mark opponent
+- INTERCEPT: aggressive (bool) — predict and intercept the ball
+- FOLLOW_PLAYER: target_player_id (int), target_team ("HOME"|"AWAY"), distance (float)
+
+TACTICAL:
+- SET_STANCE: stance (0=Balanced, 1=Attack, 2=Defend)
+- CLEAR_OVERRIDE: {{}} — return to default AI
+- RESET: {{}} — clear all overrides for team
+
+## Field
+- Coordinates: x roughly -55 to +55, y roughly -35 to +35
+- Team 0 (HOME) defends -x, attacks toward +x
+- Team 1 (AWAY) defends +x, attacks toward -x
+
+## Response
+The tick includes TOP 6 PASS OPTIONS and SHOT EVALUATIONS calculated directly for all teammates; use the record matching the current passer or player.
+Return ONLY a JSON array with exactly ONE command for player {MY_PLAYER_ID}.
+Example: [{{"commandType":"MARK","playerId":{MY_PLAYER_ID},"parameters":{{"target_player_id":3,"tightness":"TIGHT"}},"duration":5}}]
+Return ONLY the JSON array, no text before or after."""
+
+SYSTEM_PROMPT = balanced_prompt("DEF", MY_PLAYER_ID)
+
 
 fallback_commands = build_fallback(DEF_CONFIG)
 
-agent, mcp_client = create_memory_gateway_agent_simple(
-    SYSTEM_PROMPT,
-    MY_PLAYER_ID,
-    POSITION_LABEL,
-    model_id="us.amazon.nova-lite-v1:0",
-)
+agent = create_agent(SYSTEM_PROMPT, model_id="us.amazon.nova-lite-v1:0")
 create_memory_gateway_invoke_handler(
-    app, agent, mcp_client, MY_PLAYER_ID, POSITION_LABEL, fallback_commands,
+    app, agent, None, MY_PLAYER_ID, POSITION_LABEL, fallback_commands,
     fallback_cfg=DEF_CONFIG,
 )
 

@@ -9,10 +9,11 @@ from _bootstrap import setup_lib_path; setup_lib_path(__file__)
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from bedrock_agentcore.runtime import BedrockAgentCoreApp
-from memory_gateway_agent_base import create_memory_gateway_agent_simple
+from memory_gateway_agent_base import create_agent
 from memory_gateway_invoke_handler import create_memory_gateway_invoke_handler
 from fallback import build_fallback, MID_CONFIG
 from shared_prompt import build_system_prompt
+from balanced_prompt import prompt as balanced_prompt
 
 app = BedrockAgentCoreApp()
 
@@ -37,15 +38,11 @@ SYSTEM_PROMPT = build_system_prompt(
 )
 
 fallback_commands = build_fallback(MID_CONFIG)
+SYSTEM_PROMPT = balanced_prompt("MID", MY_PLAYER_ID)
 
-agent, mcp_client = create_memory_gateway_agent_simple(
-    SYSTEM_PROMPT,
-    MY_PLAYER_ID,
-    POSITION_LABEL,
-    model_id="us.amazon.nova-micro-v1:0",
-)
+agent = create_agent(SYSTEM_PROMPT, model_id="us.amazon.nova-micro-v1:0")
 create_memory_gateway_invoke_handler(
-    app, agent, mcp_client, MY_PLAYER_ID, POSITION_LABEL, fallback_commands,
+    app, agent, None, MY_PLAYER_ID, POSITION_LABEL, fallback_commands,
     fallback_cfg=MID_CONFIG,
 )
 

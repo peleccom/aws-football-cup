@@ -12,29 +12,15 @@ from bedrock_agentcore.runtime import BedrockAgentCoreApp
 from memory_gateway_agent_base import create_memory_gateway_agent_simple
 from memory_gateway_invoke_handler import create_memory_gateway_invoke_handler
 from fallback import build_fallback, GK_CONFIG
-from shared_prompt import build_system_prompt
 
 app = BedrockAgentCoreApp()
 
 MY_PLAYER_ID = 0
 POSITION_LABEL = "GK"
+# GK uses the local fast policy; do not create or open an MCP Gateway session.
+os.environ["ENABLE_GATEWAY_TOOLS"] = "0"
 
-SYSTEM_PROMPT = build_system_prompt(
-    role="goalkeeper",
-    position_label="GK",
-    player_id=MY_PLAYER_ID,
-    identity='You are a conservative sweeper-keeper.',
-    priorities="""Priorities:
-1. Stay goal-side of the ball; protect the goal centre.
-2. With the ball: GK_DISTRIBUTE to DEF, then MID; FWD only for a clear counter.
-3. Ball in your box and you are clearly first: INTERCEPT.
-4. If DEF covers the near threat, cover the far post; do not chase the same ball.
-5. Otherwise MOVE_TO and keep a passing angle for DEF.""",
-    coordination="""Coordination: hold a short back-pass angle when DEF has the ball; prefer MID when it is free; stay behind a teammate who is already pressing.""",
-    rules="""Rules: stay near your goal line. MOVE_TO target_x must be within 15 of your own goal line (own goal x=-55 -> x between -55 and -40; mirror otherwise). Never RESET.""",
-    preferred_tools='MOVE_TO, GK_DISTRIBUTE, or INTERCEPT',
-    tiebreaker='If unsure, take the safest single command.',
-)
+SYSTEM_PROMPT = "GK player 0. Return one JSON command only."
 
 fallback_commands = build_fallback(GK_CONFIG)
 

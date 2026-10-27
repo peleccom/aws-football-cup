@@ -50,8 +50,8 @@ def command_spec(position_label: str) -> str:
     return "\n".join(lines)
 
 
-RESPONSE_FORMAT = """Answer with ONLY a JSON array of exactly ONE command, no other text, never <thinking>:
-[{"commandType":"MOVE_TO","parameters":{"target_x":10.0,"target_y":0.0,"sprint":false},"duration":0}]"""
+RESPONSE_FORMAT = """Answer with ONLY a JSON array of exactly ONE command, no other text, never <thinking>.
+Shape: [{"commandType":"<one command from your list>","parameters":{<its parameters>},"duration":0}]"""
 
 # Gateway analysis tools. Each position may call ONLY the tools listed for it in
 # POSITION_ANALYSIS: the handler registers just those on the model, and the
@@ -71,14 +71,22 @@ POSITION_ANALYSIS = {
 }
 
 
+# Wording that replaces ANALYSIS_SPEC for one position. The goalkeeper cannot MARK, and
+# when its tool result said "mark" the model answered MARK and the command was dropped.
+ANALYSIS_SPEC_OVERRIDE = {
+    ("GK", "get_defensive_assignment"): "opponents ranked by threat. You cannot MARK: use it only to decide where to stand or whether to INTERCEPT.",
+}
+
+
 def analysis_spec(position_label: str) -> str:
     """Prompt section describing the analysis tools this position may call."""
     names = POSITION_ANALYSIS.get(position_label.upper(), [])
     if not names:
         return ""
     lines = ["Tools (no arguments needed; state is supplied):"]
-    lines += [f"- {n}: {ANALYSIS_SPEC[n]}" for n in names]
-    lines.append("Call the ones you need in ONE step, each at most once, then answer. Skip tools when the move is obvious.")
+    lines += [f"- {n}: {ANALYSIS_SPEC_OVERRIDE.get((position_label.upper(), n), ANALYSIS_SPEC[n])}" for n in names]
+    lines.append("The tick includes PASS OPTIONS FOR CURRENT PLAYER, SHOT EVALUATION FOR CURRENT PLAYER, and OPEN SPACE FOR CURRENT PLAYER, all calculated directly. Use them when relevant.")
+    lines.append("Call the tools you need in ONE step, each at most once, then answer. Skip tools when the move is obvious.")
     return "\n".join(lines)
 
 
@@ -107,5 +115,5 @@ def build_system_prompt(
 {command_spec(position_label)}
 {analysis_spec(position_label)}
 Prefer {preferred_tools}. {tiebreaker}
-Pitch x=-55..55, y=-35..35; use the goal side and attack direction in the state.
+    Pitch x=-6.4..6.4, y=-3.5..3.5; use the goal side and attack direction in the state.
 {RESPONSE_FORMAT}"""

@@ -1,14 +1,14 @@
 """Pitch geometry for gateway tools.
 
 Fixed pitch coordinate system (no per-request inference needed):
-    x in [-55, +55], y in [-35, +35]
-    Team 0 (HOME) attacks +x (own goal -55); team 1 (AWAY) attacks -x (own goal +55).
+    x in [-6.5, +6.5], y in [-3.5, +3.5]
+    Team 0 (HOME) attacks +x (own goal -6.5); team 1 (AWAY) attacks -x (own goal +6.5).
 """
 
 from __future__ import annotations
 
-HALF_X = 55.0
-HALF_Y = 35.0
+HALF_X = 6.4
+HALF_Y = 3.5
 
 PITCH_BOUNDS = (-HALF_X, HALF_X, -HALF_Y, HALF_Y)
 

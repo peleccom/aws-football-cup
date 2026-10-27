@@ -22,10 +22,10 @@ from strands import Agent, tool
 from strands.tools.mcp.mcp_client import MCPClient
 
 from agent_base import parse_prompt, team_id_from
-from field_geometry import get_goal_positions, get_pitch_bounds
+from field_geometry import HALF_X, HALF_Y, get_goal_positions, get_pitch_bounds
 from parsing import parse_commands
 from shared_prompt import POSITION_COMMANDS, POSITION_ANALYSIS, ANALYSIS_SPEC
-from state import summarize_state
+from state import summarize_state, holder_is_me
 from fallback import FallbackConfig, build_last_resort
 
 
@@ -68,9 +68,206 @@ def _player_idx_of(player: dict):
         return None
 
 
+def _pass_distance(p1: dict, p2: dict) -> float:
+    return math.hypot(float(p1.get("x", 0)) - float(p2.get("x", 0)),
+                      float(p1.get("y", 0)) - float(p2.get("y", 0)))
+
+
+def _pass_interception_risk(passer: dict, receiver: dict, opponents: list[dict]) -> float:
+    """Direct copy of the Gateway pass-lane risk calculation."""
+    pass_dist = _pass_distance(passer, receiver)
+    if pass_dist < 1:
+        return 0.0
+    dx = receiver["x"] - passer["x"]
+    dy = receiver["y"] - passer["y"]
+    risk = 0.0
+    for opp in opponents:
+        ox = opp["x"] - passer["x"]
+        oy = opp["y"] - passer["y"]
+        t = max(0.0, min(1.0, (ox * dx + oy * dy) / (pass_dist ** 2)))
+        closest = {"x": passer["x"] + t * dx, "y": passer["y"] + t * dy}
+        lane_dist = _pass_distance(opp, closest)
+        if lane_dist < 8:
+            risk = max(risk, 1.0 - lane_dist / 8.0)
+    return min(risk, 0.95)
+
+
+def direct_pass_options(game_state: dict, team_id: int, passer_id: int) -> list[dict]:
+    """Calculate pass probabilities locally, with no LLM, tool, or Gateway call."""
+    players = game_state.get("players", []) or []
+    same_team = [p for p in players if _is_home(p) == (team_id == 0)]
+    opponents = [p for p in players if _is_home(p) != (team_id == 0)]
+    passer = next((p for p in same_team if _player_idx_of(p) == passer_id), None)
+    if not passer:
+        return []
+    passer_pos = passer.get("position") or {"x": 0, "y": 0}
+    opponent_positions = [p.get("position") or {"x": 0, "y": 0} for p in opponents]
+    options = []
+    for teammate in same_team:
+        receiver_id = _player_idx_of(teammate)
+        if receiver_id == passer_id:
+            continue
+        receiver_pos = teammate.get("position") or {"x": 0, "y": 0}
+        distance = round(_pass_distance(passer_pos, receiver_pos), 1)
+        risk = _pass_interception_risk(passer_pos, receiver_pos, opponent_positions)
+        success = round(max(0.05, 1.0 - risk - distance / 120.0), 2)
+        options.append({
+            "player_id": receiver_id,
+            "distance": distance,
+            "interception_risk": round(risk, 2),
+            "success_probability": success,
+            "recommended_type": "GROUND" if distance < 20 else ("THROUGH" if success > 0.5 else "AERIAL"),
+        })
+    return sorted(options, key=lambda item: item["success_probability"], reverse=True)
+
+
+def direct_pass_options_for_team(game_state: dict, team_id: int) -> list[dict]:
+    """Run every passer calculation and keep only the six best team options."""
+    players = game_state.get("players", []) or []
+    ids = [_player_idx_of(p) for p in players if _is_home(p) == (team_id == 0)]
+    all_options = []
+    for passer_id in ids:
+        if passer_id is None:
+            continue
+        for option in direct_pass_options(game_state, team_id, passer_id):
+            all_options.append({"passer_id": passer_id, **option})
+    return sorted(all_options, key=lambda item: item["success_probability"], reverse=True)[:6]
+
+
+def direct_evaluate_shot(game_state: dict, team_id: int, player_id: int) -> dict:
+    """Direct copy of evaluate_shot for one player; no Gateway call."""
+    players = game_state.get("players", []) or []
+    ours = [p for p in players if _is_home(p) == (team_id == 0)]
+    opponents = [p for p in players if _is_home(p) != (team_id == 0)]
+    shooter = next((p for p in ours if _player_idx_of(p) == player_id), None)
+    if not shooter:
+        return {"player_id": player_id, "error": "player not found"}
+
+    _, opponent_goal_x = get_goal_positions(game_state, team_id)
+    shooter_pos = shooter.get("position") or {"x": 0, "y": 0}
+    goalkeeper = next((p for p in opponents if _player_idx_of(p) == 0), None)
+    gk_pos = (goalkeeper or {}).get("position") or {"x": opponent_goal_x, "y": 0}
+    blockers = [(p.get("position") or {"x": 0, "y": 0}) for p in opponents if _player_idx_of(p) != 0]
+    goal = {"x": opponent_goal_x, "y": 0}
+    dist_to_goal = _pass_distance(shooter_pos, goal)
+    dist_gk_to_goal = _pass_distance(gk_pos, goal)
+    half_x = _MAX_X
+    angle_factor = min(1.0, math.atan2(max(0.6, half_x * (5.0 / 55.0)), dist_to_goal) / 0.15)
+    distance_factor = max(0.0, 1.0 - dist_to_goal / max(half_x, 1.0))
+    gk_factor = min(1.0, abs(float(gk_pos.get("y", 0))) / max(half_x * (8.0 / 55.0), 0.5)) * 0.3
+    gk_dist_factor = min(1.0, dist_gk_to_goal / max(half_x * (15.0 / 55.0), 1.0)) * 0.2
+    blocker_penalty = 0.0
+    blocker_range = max(half_x * (10.0 / 55.0), 0.8)
+    for blocker in blockers:
+        distance = _pass_distance(shooter_pos, blocker)
+        if distance < blocker_range:
+            blocker_penalty += (blocker_range - distance) / blocker_range * 0.15
+    probability = round(max(0.02, min(0.95,
+        distance_factor * 0.45 + angle_factor * 0.25 + gk_factor + gk_dist_factor - min(blocker_penalty, 0.4)
+    )), 2)
+    threshold = max(half_x * (1.0 / 55.0), 0.1)
+    if float(gk_pos.get("y", 0)) > threshold:
+        aim = "BL" if float(shooter_pos.get("y", 0)) > 0 else "BR"
+    elif float(gk_pos.get("y", 0)) < -threshold:
+        aim = "TL" if float(shooter_pos.get("y", 0)) > 0 else "TR"
+    else:
+        aim = "TR" if float(shooter_pos.get("y", 0)) <= 0 else "TL"
+    result = {
+        "player_id": player_id,
+        "success_probability": probability,
+        "distance_to_goal": round(dist_to_goal, 1),
+        "recommended_aim": aim,
+        "recommended_power": round(min(1.0, 0.6 + dist_to_goal / max(half_x * 1.45, 1.0)), 2),
+        "should_shoot": probability > 0.25,
+    }
+    my_goal_x, _ = get_goal_positions(game_state, team_id)
+    attack_sign = 1 if opponent_goal_x > my_goal_x else -1
+    on_opponent_half = float(shooter_pos.get("x", 0)) * attack_sign > 0
+    if player_id in (3, 4) and on_opponent_half and dist_to_goal <= 20.0:
+        result["optimal_shot_aim"] = aim
+        result["optimal_shot_power"] = result["recommended_power"]
+    return result
+
+
+def direct_shot_evaluations_for_team(game_state: dict, team_id: int) -> list[dict]:
+    """Evaluate shots for every player on our team."""
+    return [direct_evaluate_shot(game_state, team_id, _player_idx_of(p))
+            for p in game_state.get("players", []) or []
+            if _is_home(p) == (team_id == 0) and _player_idx_of(p) is not None]
+
+
+def direct_find_open_space(game_state: dict, team_id: int, player_id: int, zone: str) -> dict:
+    """Direct copy of find_open_space grid scoring; no Gateway call."""
+    players = game_state.get("players", []) or []
+    player = next((p for p in players
+                   if _is_home(p) == (team_id == 0) and _player_idx_of(p) == player_id), None)
+    if not player:
+        return {"player_id": player_id, "zone": zone, "error": "player not found"}
+    opponents = [p for p in players if _is_home(p) != (team_id == 0)]
+    min_x, max_x, min_y, max_y = _MIN_X, _MAX_X, _MIN_Y, _MAX_Y
+    half_x = max(abs(min_x), abs(max_x))
+    if team_id == 0:
+        zones = {
+            "defense": (min_x, min_x + half_x * 0.72),
+            "midfield": (-half_x * 0.27, half_x * 0.27),
+            "attack": (half_x * 0.27, max_x - half_x * 0.04),
+        }
+    else:
+        zones = {
+            "defense": (max_x - half_x * 0.72, max_x),
+            "midfield": (-half_x * 0.27, half_x * 0.27),
+            "attack": (min_x + half_x * 0.04, -half_x * 0.27),
+        }
+    x_min, x_max = zones.get(zone, zones["midfield"])
+    current = player.get("position") or {"x": 0, "y": 0}
+    opponent_positions = [p.get("position") or {"x": 0, "y": 0} for p in opponents]
+    step = max(0.5, round(half_x / 12.0, 1))
+
+    def nearest_opp(x: float, y: float) -> float:
+        if not opponent_positions:
+            return 999.0
+        return min(math.hypot(x - o.get("x", 0), y - o.get("y", 0)) for o in opponent_positions)
+
+    best_point = None
+    best_score = -1.0
+    x = x_min
+    while x <= x_max:
+        y = min_y
+        while y <= max_y:
+            open_distance = nearest_opp(x, y)
+            current_distance = math.hypot(x - current.get("x", 0), y - current.get("y", 0))
+            score = open_distance - current_distance * 0.15
+            if score > best_score:
+                best_score = score
+                best_point = {"x": round(x, 1), "y": round(y, 1)}
+            y += step
+        x += step
+    return {
+        "player_id": player_id,
+        "zone": zone,
+        "recommended_position": best_point,
+        "nearest_opponent_distance": round(nearest_opp(best_point["x"], best_point["y"]), 1),
+        "distance_from_current": round(math.hypot(
+            best_point["x"] - current.get("x", 0), best_point["y"] - current.get("y", 0)
+        ), 1),
+    }
+
+
+def direct_open_spaces_for_team(game_state: dict, team_id: int) -> list[dict]:
+    """Find a role-appropriate open space for every player on our team."""
+    zones = {0: "defense", 1: "defense", 2: "midfield", 3: "attack", 4: "attack"}
+    return [direct_find_open_space(game_state, team_id, _player_idx_of(p), zones.get(_player_idx_of(p), "midfield"))
+            for p in game_state.get("players", []) or []
+            if _is_home(p) == (team_id == 0) and _player_idx_of(p) is not None]
+
+
 # Lateral distance (field units) inside which the goalkeeper counts as central.
 GK_CENTRAL_Y = 1.0
-GK_MAX_DEPTH = 15.0  # how far the goalkeeper may move off its own goal line
+GK_MAX_DEPTH = 0.8   # how far the goalkeeper may stand off its own goal line
+GK_TRACK_Y = 0.3     # goalkeeper y = ball y * this (arc between ball and goal), clamped to GK_MAX_Y
+GK_MAX_Y = 1.0
+GK_CATCH_FRACTION = 0.11  # of the pitch half-length: ball this close to the keeper (and not ours) -> PRESS_BALL / INTERCEPT
+GK_CATCH_MIN = 1.5
 
 
 def _aim_for_open_goal(shooter_y: float, gk_y: float | None) -> str:
@@ -107,6 +304,46 @@ def _ball_holder_side(game_state: dict, team_id: int) -> str:
     if theirs:
         return "them"
     return "unknown"
+
+
+def _ball_owner_near(game_state: dict, team_id: int) -> str:
+    """'us', 'them' or 'free' for the ball, resolving a shared agentId by distance to the ball.
+
+    agentId_N exists once per team, so the id alone cannot name the holder; the
+    candidate nearest the ball is the one holding it.
+    """
+    ball = game_state.get("ball", {}) or {}
+    if ball.get("isFree") is True or not ball.get("possessionAgentId"):
+        return "free"
+    bp = (ball.get("position") or {})
+    cands = [p for p in (game_state.get("players", []) or []) if p.get("agentId") == ball.get("possessionAgentId")]
+    if not cands:
+        return "free"
+    def d(p):
+        pp = p.get("position") or {}
+        return math.hypot(float(pp.get("x", 0)) - float(bp.get("x", 0)), float(pp.get("y", 0)) - float(bp.get("y", 0)))
+    holder = min(cands, key=d)
+    return "us" if _is_home(holder) == (team_id == 0) else "them"
+
+
+def observed_half_x(game_state: dict) -> float:
+    """Return the global pitch half-length used by every local calculation."""
+    return HALF_X
+
+
+def _log_geometry(game_state: dict, team_id: int, player_id: int, position_label: str, log) -> None:
+    """One line per tick with raw coordinates, to confirm the real pitch size from the logs."""
+    try:
+        pl = game_state.get("players", []) or []
+        xs = [float((p.get("position") or {}).get("x", 0)) for p in pl]
+        ys = [float((p.get("position") or {}).get("y", 0)) for p in pl]
+        me = next((p for p in pl if _player_idx_of(p) == player_id and _is_home(p) == (team_id == 0)), {})
+        mp = me.get("position") or {}
+        bp = (game_state.get("ball") or {}).get("position") or {}
+        log.info(f"{position_label} geometry: me=({mp.get('x')},{mp.get('y')}) ball=({bp.get('x')},{bp.get('y')}) "
+                 f"players x[{min(xs):.1f},{max(xs):.1f}] y[{min(ys):.1f},{max(ys):.1f}] half_x_est={observed_half_x(game_state):.1f}")
+    except Exception:
+        pass
 
 
 def _dist_to_ball(game_state: dict, team_id: int, player_id: int) -> float | None:
@@ -234,8 +471,10 @@ def adjust_commands(commands: list[dict], game_state: dict, team_id: int, player
 
     - SHOOT: aim at the corner away from the opposing goalkeeper instead of the
       model's default CENTER, which the keeper can save or the ball can hit the bar from.
-    - GK MOVE_TO: keep the goalkeeper within GK_MAX_DEPTH of its own goal line.
-    - GK with the ball: always GK_DISTRIBUTE to DEF (player 1); no run-with-ball.
+    - GK with the ball within GK_CATCH_RANGE and not ours: PRESS_BALL (opponent holds) or INTERCEPT (loose).
+    - GK MOVE_TO: stand within GK_MAX_DEPTH of its own goal line, y tracking the ball.
+    - GK_DISTRIBUTE: method is always THROW or KICK.
+    - GK holding the ball itself: always GK_DISTRIBUTE to DEF (player 1); no run-with-ball.
     - Outfield player near a loose or opponent-held ball that repeats MOVE_TO
       IDLE_MOVE_LIMIT times in a row: PRESS_BALL instead.
     """
@@ -248,7 +487,7 @@ def adjust_commands(commands: list[dict], game_state: dict, team_id: int, player
         _pressed_forward_must_pass(cmd, game_state, team_id, player_id, position_label, log)
         ctype = cmd.get("commandType")
         params = cmd.setdefault("parameters", {})
-        if player_id == 0 and holder_side == "us" and ctype != "GK_DISTRIBUTE":
+        if player_id == 0 and ctype != "GK_DISTRIBUTE" and holder_is_me(game_state.get("ball", {}) or {}, players, team_id, 0):
             log.info(f"{position_label} holds ball, {ctype} -> GK_DISTRIBUTE to DEF")
             cmd["commandType"] = "GK_DISTRIBUTE"
             cmd["parameters"] = {"target_player_id": 1, "method": "THROW"}
@@ -282,18 +521,39 @@ def adjust_commands(commands: list[dict], game_state: dict, team_id: int, player
             params["aim_location"] = _aim_for_open_goal(shooter_y, gk_y)
             if old != params["aim_location"]:
                 log.info(f"{position_label} SHOOT aim {old} -> {params['aim_location']} (gk_y={gk_y}, shooter_y={shooter_y})")
-        if ctype == "MOVE_TO" and player_id == 0 and "target_x" in params:
+        if ctype == "GK_DISTRIBUTE" and params.get("method") not in ("THROW", "KICK"):
+            # The model sometimes copies a PASS type ("GROUND"); the engine only knows THROW/KICK.
+            log.info(f"{position_label} GK_DISTRIBUTE method {params.get('method')!r} -> THROW")
+            params["method"] = "THROW"
+        if player_id == 0 and ctype in ("MOVE_TO", "SET_STANCE", "CLEAR_OVERRIDE"):
+            # Ball within reach of the keeper and not ours: go for it instead of waiting on the line.
+            dist = _dist_to_ball(game_state, team_id, 0)
+            poss = _ball_owner_near(game_state, team_id)
+            catch_range = max(GK_CATCH_MIN, GK_CATCH_FRACTION * observed_half_x(game_state))
+            if dist is not None and dist <= catch_range and poss in ("them", "free"):
+                if poss == "them":
+                    cmd["commandType"] = ctype = "PRESS_BALL"
+                    cmd["parameters"] = params = {"intensity": 1.0}
+                else:
+                    cmd["commandType"] = ctype = "INTERCEPT"
+                    cmd["parameters"] = params = {"aggressive": True}
+                cmd["duration"] = 0
+                log.info(f"{position_label} ball {poss} at {dist:.1f} -> {ctype}")
+        if ctype == "MOVE_TO" and player_id == 0:
             my_goal_x, _ = get_goal_positions(game_state, team_id)
-            x = float(params["target_x"])
-            # Own goal at x=-55 (team 0) or x=+55 (team 1): keep the keeper
-            # within GK_MAX_DEPTH of that line.
+            ball = (game_state.get("ball") or {}).get("position") or {}
+            x = float(params.get("target_x", my_goal_x))
+            # Keeper stands within GK_MAX_DEPTH of its own goal line, on the arc towards
+            # the ball. The model's target is only used for depth (sweeping a little).
             if my_goal_x < 0:
-                limited = min(x, my_goal_x + GK_MAX_DEPTH)
+                new_x = min(max(x, my_goal_x), my_goal_x + GK_MAX_DEPTH)
             else:
-                limited = max(x, my_goal_x - GK_MAX_DEPTH)
-            if limited != x:
-                params["target_x"] = limited
-                log.info(f"{position_label} GK MOVE_TO x {x} clamped to {limited}")
+                new_x = max(min(x, my_goal_x), my_goal_x - GK_MAX_DEPTH)
+            new_y = max(-GK_MAX_Y, min(GK_MAX_Y, float(ball.get("y", 0.0)) * GK_TRACK_Y))
+            if (new_x, new_y) != (x, params.get("target_y")):
+                log.info(f"{position_label} GK MOVE_TO ({x}, {params.get('target_y')}) -> ({new_x:.1f}, {new_y:.1f})")
+            params["target_x"] = new_x
+            params["target_y"] = new_y
     return commands
 
 
@@ -539,9 +799,94 @@ def build_analysis_tools(mcp_client, game_state: dict, team_id: int, player_id: 
     return TickTools(mcp_client, game_state, team_id, player_id, position_label, log)
 
 
-def tick_message(state_summary: str, team_id: int, player_id: int) -> str:
+def tick_message(state_summary: str, team_id: int, player_id: int,
+                 pass_options: list[dict] | None = None,
+                 shot_evaluations: list[dict] | None = None,
+                 open_spaces: list[dict] | None = None) -> str:
     # The handler injects team_id/player_id into every tool call; the model needs neither.
-    return state_summary
+    if not pass_options and not shot_evaluations and not open_spaces:
+        return state_summary
+    parts = [state_summary]
+    if pass_options:
+        parts.append("PASS OPTIONS FOR CURRENT PLAYER (direct calculation, current tick):\n" + json.dumps(
+            pass_options, separators=(",", ":"), default=str
+        ))
+    if shot_evaluations:
+        parts.append("SHOT EVALUATION FOR CURRENT PLAYER (direct calculation, current tick; close forwards also get optimal_shot_aim and optimal_shot_power):\n" + json.dumps(
+            shot_evaluations, separators=(",", ":"), default=str
+        ))
+    if open_spaces:
+        parts.append("OPEN SPACE FOR CURRENT PLAYER (direct calculation, current tick):\n" + json.dumps(
+            open_spaces, separators=(",", ":"), default=str
+        ))
+    return "\n".join(parts)
+
+
+def fast_gk_command(game_state: dict, team_id: int, player_id: int,
+                    pass_options: list[dict] | None = None) -> list[dict]:
+    """Choose the goalkeeper action without a model or Gateway round trip."""
+    players = game_state.get("players", []) or []
+    ball = game_state.get("ball", {}) or {}
+    ball_pos = ball.get("position") or {}
+    my_goal_x, _ = get_goal_positions(game_state, team_id)
+    distance = _dist_to_ball(game_state, team_id, player_id)
+    owner = _ball_owner_near(game_state, team_id)
+    catch_range = max(GK_CATCH_MIN, GK_CATCH_FRACTION * observed_half_x(game_state))
+    shot = local_gk_evaluate_shot(game_state, team_id)
+
+    if holder_is_me(ball, players, team_id, player_id):
+        command = "GK_DISTRIBUTE"
+        # KICK clears pressure better than the short THROW that was repeatedly intercepted.
+        own_pass = [item for item in (pass_options or []) if item.get("passer_id") == player_id]
+        target = own_pass[0].get("player_id") if own_pass else None
+        if target is None:
+            target = 1 if any(_player_idx_of(p) == 1 and _is_home(p) == (team_id == 0) for p in players) else 2
+        parameters = {"target_player_id": target, "method": "KICK"}
+    elif distance is not None and distance <= catch_range:
+        if owner == "them":
+            command = "PRESS_BALL"
+            parameters = {"intensity": 1.0}
+        else:
+            command = "INTERCEPT"
+            parameters = {"aggressive": True}
+    elif shot["should_intercept"] and owner == "them":
+        command = "INTERCEPT"
+        parameters = {"aggressive": True}
+    else:
+        command = "MOVE_TO"
+        parameters = {
+            "target_x": my_goal_x + (3.0 if my_goal_x < 0 else -3.0),
+            "target_y": max(-GK_MAX_Y, min(GK_MAX_Y, float(ball_pos.get("y", 0.0)) * GK_TRACK_Y)),
+            "sprint": False,
+        }
+    return [{"commandType": command, "parameters": parameters, "duration": 0,
+             "teamId": team_id, "playerId": player_id}]
+
+
+def local_gk_evaluate_shot(game_state: dict, team_id: int) -> dict:
+    """Small local GK equivalent of evaluate_shot; it never calls Gateway.
+
+    The attacking Gateway tool evaluates whether a shooter should shoot. For a
+    GK, the useful inverse is whether an opponent with the ball is close enough
+    to goal that waiting is dangerous.
+    """
+    ball = game_state.get("ball", {}) or {}
+    ball_pos = ball.get("position") or {}
+    owner = _ball_owner_near(game_state, team_id)
+    my_goal_x, _ = get_goal_positions(game_state, team_id)
+    distance_to_goal = abs(float(ball_pos.get("x", my_goal_x)) - my_goal_x)
+    gk_distance = _dist_to_ball(game_state, team_id, 0)
+    should_intercept = (
+        owner == "them"
+        and distance_to_goal <= max(12.0, observed_half_x(game_state) * 0.35)
+        and gk_distance is not None
+        and gk_distance <= max(8.0, observed_half_x(game_state) * 0.18)
+    )
+    return {
+        "should_intercept": should_intercept,
+        "distance_to_goal": round(distance_to_goal, 1),
+        "distance_to_gk": round(gk_distance, 1) if gk_distance is not None else None,
+    }
 
 
 def _shot_gate(commands: list[dict], game_state: dict, team_id: int, player_id: int,
@@ -633,23 +978,41 @@ def create_memory_gateway_invoke_handler(
             # Honor myPlayers from payload if present, otherwise use configured player ID
             my_players = prompt_data.get("myPlayers", [my_player_id])
             effective_pid = my_players[0] if my_players else my_player_id
+            pass_options = [{"passer_id": effective_pid, **option}
+                            for option in direct_pass_options(game_state, team_id, effective_pid)[:6]]
+            shot_evaluations = [direct_evaluate_shot(game_state, team_id, effective_pid)]
+            zone = {0: "defense", 1: "defense", 2: "midfield", 3: "attack", 4: "attack"}.get(effective_pid, "midfield")
+            open_spaces = [direct_find_open_space(game_state, team_id, effective_pid, zone)]
+            log.info(f"{position_label} direct analysis injected: pass_options={len(pass_options)} shot_evaluations=1 open_spaces=1 player_id={effective_pid}")
+
+            if position_label == "GK":
+                commands = fast_gk_command(game_state, team_id, effective_pid, pass_options)
+                log.info(f"GK fast policy returned: {json.dumps(commands)}")
+                yield json.dumps(commands)
+                return
 
             state_summary = summarize_state(
                 game_state, team_id, effective_pid, position_label
             )
             log.info(f"{position_label} memory+gateway agent invoked for team {team_id}, controlling player {effective_pid}.")
+            _log_geometry(game_state, team_id, effective_pid, position_label, log)
 
             # The Gateway session is persistent (ensure_mcp opens it on first use).
             t_start = time.monotonic()
             tick_tools = build_analysis_tools(mcp_client, game_state, team_id, effective_pid, position_label, log)
-            future = _TICK_POOL.submit(agent, tick_message(state_summary, team_id, effective_pid), tick_tools.tools)
+            future = _TICK_POOL.submit(
+                agent, tick_message(state_summary, team_id, effective_pid, pass_options, shot_evaluations, open_spaces), tick_tools.tools
+            )
             try:
                 response = future.result(timeout=TICK_DEADLINE_S)
             except FutureTimeout:
                 raise TimeoutError(f"model/tools exceeded the {TICK_DEADLINE_S}s tick deadline")
             response_text = str(response)
             t_model = time.monotonic()
-            shot_result = tick_tools.results.get("evaluate_shot")
+            shot_result = next(
+                (item for item in shot_evaluations if item.get("player_id") == effective_pid),
+                None,
+            )
             log.info(f"{position_label} tools offered={[getattr(t, 'tool_name', '?') for t in tick_tools.tools]} called={tick_tools.called}")
             log.info(f"{position_label} raw LLM response: {response_text}")
 

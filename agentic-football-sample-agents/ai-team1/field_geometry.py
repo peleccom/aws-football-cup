@@ -3,9 +3,9 @@
 The match pitch is a fixed coordinate system, so there is no need to infer it
 from live state every tick (that was pure per-turn latency for no gain):
 
-    x in [-55, +55], y in [-35, +35]
-    Team 0 (HOME) attacks toward +x  -> own goal at -55, opponent goal at +55
-    Team 1 (AWAY) attacks toward -x  -> own goal at +55, opponent goal at -55
+    x in [-6.5, +6.5], y in [-3.5, +3.5]
+    Team 0 (HOME) attacks toward +x  -> own goal at -6.5, opponent goal at +6.5
+    Team 1 (AWAY) attacks toward -x  -> own goal at +6.5, opponent goal at -6.5
 
 These helpers keep their original signatures (they still accept game_state) so
 callers in state.py / the invoke handler / gateway tools do not change, but they
@@ -14,8 +14,8 @@ now return constants and ignore live positions.
 
 from __future__ import annotations
 
-HALF_X = 55.0
-HALF_Y = 35.0
+HALF_X = 6.4
+HALF_Y = 3.5
 
 # Backwards-compat alias used by scale_x/scale_y below.
 BASE_HALF_X = HALF_X

@@ -240,3 +240,8 @@ def create_memory_gateway_agent_simple(
         system_prompt, player_id, position_label, model_id
     )
     return agent, mcp_client
+
+
+def create_agent(system_prompt: str, model_id: str = "us.amazon.nova-lite-v1:0"):
+    """Create a lightweight no-Gateway agent for low-latency positions."""
+    return SessionScopedAgent(system_prompt, "DEF", model_id, False)
