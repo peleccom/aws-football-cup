@@ -1,10 +1,12 @@
 """Memory+Gateway agent factory for AI soccer position agents.
 
-Creates a Strands Agent that:
-1. Connects to an AgentCore Gateway via MCP for tactical analysis tools
-2. Uses AgentCore Memory (STM) for cross-tick recall and learning
+Sibling of memory_gateway_agent_base.py with the same public API, for deployments
+made with the npm AgentCore CLI (`python deploy_all.py`). Combines capabilities from:
+- gateway_agent_base_cdk.py: MCP Gateway tools via CDK-injected URL
+- memory_agent_base_cdk.py: Memory via CDK-injected memory ID
 
-Combines capabilities from both gateway_agent_base.py and memory_agent_base.py.
+deploy_all.py stages this file into each agent directory AS
+memory_gateway_agent_base.py, so src/main.py imports it unchanged.
 """
 
 import functools
@@ -19,7 +21,6 @@ from mcp.client.streamable_http import streamablehttp_client
 from bedrock_agentcore.memory.integrations.strands.session_manager import AgentCoreMemorySessionManager
 from bedrock_agentcore.memory.integrations.strands.config import AgentCoreMemoryConfig
 
-from command_tools import command_tools_for_position
 
 
 logger = logging.getLogger()
@@ -34,33 +35,42 @@ def _env_flag(name: str, default: bool) -> bool:
 
 
 class SessionScopedAgent:
-    """Rebuild the underlying Strands agent when the match session changes."""
+    """Builds a fresh Strands agent for each tick.
 
-    def __init__(self, system_prompt: str, tools: list, position_label: str, model_id: str, enable_memory: bool):
+    A reused agent keeps every past tick in its message history, which grows
+    without bound and broke tool-use turns in earlier matches. Each tick starts
+    a new agent; cross-tick recall comes only from AgentCore Memory when enabled.
+
+    The invoke handler passes this tick's tools to __call__ (per-position
+    Gateway analysis tools bound to the tick's state), so a position can only
+    call the tools it was given.
+    """
+
+    def __init__(self, system_prompt: str, position_label: str, model_id: str, enable_memory: bool):
         self._system_prompt = system_prompt
-        self._tools = tools
         self._position_label = position_label
         self._model_id = model_id
         self._enable_memory = enable_memory
-        self._active_session_key = None
         self._agent = None
 
     @property
     def messages(self):
         return getattr(self._agent, "messages", [])
 
-    def _build_agent(self, session_key: str | None):
+    def _build_agent(self, session_key: str | None, tools: list | None = None):
         model = BedrockModel(model_id=self._model_id)
         agent_kwargs = {
             "model": model,
             "system_prompt": self._system_prompt,
-            "tools": self._tools,
+            "tools": list(tools or []),
         }
         if self._enable_memory:
-            memory_id = os.environ.get("MEMORY_ID")
+            memory_id = os.environ.get("MEMORY_TEAM_MEMORY_ID")
             team_id = os.environ.get("TEAM_ID", "default-team")
             if not memory_id:
-                raise RuntimeError("MEMORY_ID environment variable is required when ENABLE_MATCH_MEMORY=1")
+                raise RuntimeError(
+                    "MEMORY_TEAM_MEMORY_ID environment variable is required when ENABLE_MATCH_MEMORY=1."
+                )
             session_suffix = session_key or f"team-{team_id}"
             agent_kwargs["session_manager"] = AgentCoreMemorySessionManager(
                 agentcore_memory_config=AgentCoreMemoryConfig(
@@ -68,15 +78,12 @@ class SessionScopedAgent:
                     session_id=f"match-{session_suffix}-{self._position_label}",
                     actor_id=f"{team_id}-{self._position_label}",
                 ),
-                region_name=os.environ.get("AWS_DEFAULT_REGION"),
+                region_name=os.environ.get("AWS_REGION") or os.environ.get("AWS_DEFAULT_REGION"),
             )
         self._agent = Agent(**agent_kwargs)
-        self._active_session_key = session_key
 
-    def __call__(self, prompt: str):
-        session_key = os.environ.get("MATCH_SESSION_ID")
-        if self._agent is None or self._active_session_key != session_key:
-            self._build_agent(session_key)
+    def __call__(self, prompt: str, tools: list | None = None):
+        self._build_agent(os.environ.get("MATCH_SESSION_ID"), tools)
         return self._agent(prompt)
 
 
@@ -145,9 +152,14 @@ def _create_gateway_transport():
 
     Supports both NONE auth (no token) and token-based auth.
     """
-    gateway_url = os.environ.get("GATEWAY_URL")
+    gateway_url = os.environ.get("AGENTCORE_GATEWAY_TACTICAL_TOOLS_URL")
     if not gateway_url:
-        raise RuntimeError("GATEWAY_URL environment variable is required")
+        raise RuntimeError(
+            "AGENTCORE_GATEWAY_TACTICAL_TOOLS_URL environment variable is "
+            "required. It is injected automatically when the agent is deployed "
+            "via `python deploy_all.py` with the tactical-tools gateway "
+            "declared in agentcore/agentcore.json."
+        )
 
     headers = {}
     access_token = os.environ.get("GATEWAY_ACCESS_TOKEN")
@@ -166,21 +178,23 @@ def create_memory_gateway_agent(
     """Create a Strands Agent with both MCP Gateway tools and AgentCore Memory.
 
     Combines capabilities from:
-    - Gateway: MCP tools for tactical analysis
-    - Memory: Session manager for cross-tick recall
+    - Gateway: MCP tools for tactical analysis (via CDK-injected URL)
+    - Memory: Session manager for cross-tick recall (via CDK-injected memory ID)
 
     Required env vars:
-      GATEWAY_URL          — AgentCore Gateway MCP endpoint
-      GATEWAY_ACCESS_TOKEN — Bearer token for Gateway auth (optional, NONE auth)
-      MEMORY_ID            — AgentCore Memory resource ID
-      TEAM_ID              — used as actor_id and session_id prefix
+      AGENTCORE_GATEWAY_TACTICAL_TOOLS_URL — injected by the CDK stack for
+                                             the "tactical-tools" gateway
+      GATEWAY_ACCESS_TOKEN                 — Bearer token (optional, NONE auth)
+      MEMORY_TEAM_MEMORY_ID                — injected by the CDK stack for the
+                                             "team_memory" resource in agentcore.json
+      TEAM_ID                              — used as actor_id and session_id prefix
 
     Returns:
       (agent, mcp_client, session_manager) — caller must use `with mcp_client:` 
       context manager when invoking the agent so tools remain available.
     """
     enable_gateway = _env_flag("ENABLE_GATEWAY_TOOLS", True)
-    enable_memory = _env_flag("ENABLE_MATCH_MEMORY", True)
+    enable_memory = _env_flag("ENABLE_MATCH_MEMORY", False)
 
     mcp_client = MCPClient(_create_gateway_transport) if enable_gateway else None
     session_manager = None
@@ -190,21 +204,8 @@ def create_memory_gateway_agent(
     else:
         logger.info(f"{position_label} memory disabled for lower latency")
 
-    tools = []
-    if mcp_client is not None:
-        with mcp_client:
-            tools = mcp_client.list_tools_sync()
-        tools = _wrap_tools_with_logging(position_label, tools)
-    else:
-        logger.info(f"{position_label} gateway tools disabled for lower latency")
-    command_tools = command_tools_for_position(position_label)
-    logger.info(
-        f"{position_label} loaded command tools: "
-        f"{[getattr(tool, 'tool_name', getattr(tool, '__name__', type(tool).__name__)) for tool in command_tools]}"
-    )
-    tools = [*tools, *command_tools]
-
-    agent = SessionScopedAgent(system_prompt, tools, position_label, model_id, enable_memory)
+    # Tools are supplied per tick by the invoke handler (build_analysis_tools).
+    agent = SessionScopedAgent(system_prompt, position_label, model_id, enable_memory)
 
     return agent, mcp_client, session_manager
 

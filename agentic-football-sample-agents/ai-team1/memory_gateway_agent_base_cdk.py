@@ -21,7 +21,6 @@ from mcp.client.streamable_http import streamablehttp_client
 from bedrock_agentcore.memory.integrations.strands.session_manager import AgentCoreMemorySessionManager
 from bedrock_agentcore.memory.integrations.strands.config import AgentCoreMemoryConfig
 
-from command_tools import command_tools_for_position
 
 
 logger = logging.getLogger()
@@ -36,27 +35,34 @@ def _env_flag(name: str, default: bool) -> bool:
 
 
 class SessionScopedAgent:
-    """Rebuild the underlying Strands agent when the match session changes."""
+    """Builds a fresh Strands agent for each tick.
 
-    def __init__(self, system_prompt: str, tools: list, position_label: str, model_id: str, enable_memory: bool):
+    A reused agent keeps every past tick in its message history, which grows
+    without bound and broke tool-use turns in earlier matches. Each tick starts
+    a new agent; cross-tick recall comes only from AgentCore Memory when enabled.
+
+    The invoke handler passes this tick's tools to __call__ (per-position
+    Gateway analysis tools bound to the tick's state), so a position can only
+    call the tools it was given.
+    """
+
+    def __init__(self, system_prompt: str, position_label: str, model_id: str, enable_memory: bool):
         self._system_prompt = system_prompt
-        self._tools = tools
         self._position_label = position_label
         self._model_id = model_id
         self._enable_memory = enable_memory
-        self._active_session_key = None
         self._agent = None
 
     @property
     def messages(self):
         return getattr(self._agent, "messages", [])
 
-    def _build_agent(self, session_key: str | None):
+    def _build_agent(self, session_key: str | None, tools: list | None = None):
         model = BedrockModel(model_id=self._model_id)
         agent_kwargs = {
             "model": model,
             "system_prompt": self._system_prompt,
-            "tools": self._tools,
+            "tools": list(tools or []),
         }
         if self._enable_memory:
             memory_id = os.environ.get("MEMORY_TEAM_MEMORY_ID")
@@ -75,12 +81,9 @@ class SessionScopedAgent:
                 region_name=os.environ.get("AWS_REGION") or os.environ.get("AWS_DEFAULT_REGION"),
             )
         self._agent = Agent(**agent_kwargs)
-        self._active_session_key = session_key
 
-    def __call__(self, prompt: str):
-        session_key = os.environ.get("MATCH_SESSION_ID")
-        if self._agent is None or self._active_session_key != session_key:
-            self._build_agent(session_key)
+    def __call__(self, prompt: str, tools: list | None = None):
+        self._build_agent(os.environ.get("MATCH_SESSION_ID"), tools)
         return self._agent(prompt)
 
 
@@ -191,7 +194,7 @@ def create_memory_gateway_agent(
       context manager when invoking the agent so tools remain available.
     """
     enable_gateway = _env_flag("ENABLE_GATEWAY_TOOLS", True)
-    enable_memory = _env_flag("ENABLE_MATCH_MEMORY", True)
+    enable_memory = _env_flag("ENABLE_MATCH_MEMORY", False)
 
     mcp_client = MCPClient(_create_gateway_transport) if enable_gateway else None
     session_manager = None
@@ -201,21 +204,8 @@ def create_memory_gateway_agent(
     else:
         logger.info(f"{position_label} memory disabled for lower latency")
 
-    tools = []
-    if mcp_client is not None:
-        with mcp_client:
-            tools = mcp_client.list_tools_sync()
-        tools = _wrap_tools_with_logging(position_label, tools)
-    else:
-        logger.info(f"{position_label} gateway tools disabled for lower latency")
-    command_tools = command_tools_for_position(position_label)
-    logger.info(
-        f"{position_label} loaded command tools: "
-        f"{[getattr(tool, 'tool_name', getattr(tool, '__name__', type(tool).__name__)) for tool in command_tools]}"
-    )
-    tools = [*tools, *command_tools]
-
-    agent = SessionScopedAgent(system_prompt, tools, position_label, model_id, enable_memory)
+    # Tools are supplied per tick by the invoke handler (build_analysis_tools).
+    agent = SessionScopedAgent(system_prompt, position_label, model_id, enable_memory)
 
     return agent, mcp_client, session_manager
 

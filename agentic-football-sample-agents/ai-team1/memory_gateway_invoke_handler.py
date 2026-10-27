@@ -10,20 +10,22 @@ The session_manager handles memory persistence automatically.
 
 import contextlib
 import json
+from concurrent.futures import ThreadPoolExecutor
 import math
 import os
+import threading
 import time
 from typing import Callable
-from strands import Agent
+from strands import Agent, tool
 from strands.tools.mcp.mcp_client import MCPClient
 
 from agent_base import parse_prompt, team_id_from
 from field_geometry import get_goal_positions, get_pitch_bounds
 from parsing import parse_commands
+from shared_prompt import POSITION_COMMANDS, POSITION_ANALYSIS, ANALYSIS_SPEC
 from state import summarize_state
 from fallback import FallbackConfig, build_last_resort
 
-COMMAND_TOOL_PREFIX = "cmd_"
 
 # The pitch is a fixed coordinate system, so publish the MOVE_TO clamp bounds
 # once at import time instead of recomputing + rewriting them every tick.
@@ -45,32 +47,6 @@ def _match_session_id(payload: dict, prompt_data: dict, context) -> str | None:
         if value:
             return str(value)
     return None
-
-
-def _current_turn(messages: list) -> list:
-    """Messages (newest first) since the user prompt that started this turn."""
-    current_turn = []
-    for message in reversed(messages):
-        content = message.get("content", []) or []
-        if message.get("role") == "user" and any("text" in block for block in content):
-            break
-        current_turn.append(message)
-    return current_turn
-
-
-def tools_used_this_turn(messages: list) -> list[str]:
-    """Names of every tool called this turn, including Gateway (MCP) tools.
-
-    Gateway tools are not wrapped, so this is the only place their use is
-    visible in logs. An empty list means the model answered without any tool.
-    """
-    names = []
-    for message in _current_turn(messages):
-        for block in message.get("content", []) or []:
-            tool_use = block.get("toolUse")
-            if tool_use and tool_use.get("name"):
-                names.append(str(tool_use["name"]))
-    return names
 
 
 def _player_by_index(players: list, team_id: int, idx: int, want_same_team: bool):
@@ -149,6 +125,7 @@ IDLE_MOVE_LIMIT = 2
 PRESS_RANGE = 20.0  # field units; within this range an outfield player presses
 
 FORWARD_IDS = (3, 4)
+SHOOTER_IDS = (2, 3, 4)  # players whose SHOOT goes through the evaluate_shot gate (MID + forwards)
 # Forwards must stay at least this far into the opponent half (field units from
 # the centre line). Direction comes from the side: HOME (team 0) attacks +x,
 # AWAY (team 1) attacks -x.
@@ -236,6 +213,20 @@ def _forward_into_attack(cmd: dict, game_state: dict, team_id: int, player_id: i
         log.info(f"{position_label} forward MOVE_TO x {x} -> {params['target_x']} (attack sign {sign:+.0f})")
 
 
+def enforce_position(commands: list[dict], position_label: str, log) -> list[dict]:
+    """Drop any command outside this position's own command set."""
+    allowed = set(POSITION_COMMANDS.get(position_label.upper(), []))
+    if not allowed:
+        return commands
+    kept = []
+    for cmd in commands:
+        if cmd.get("commandType") in allowed:
+            kept.append(cmd)
+        else:
+            log.warn(f"{position_label} command {cmd.get('commandType')} not in its range; dropped")
+    return kept
+
+
 def adjust_commands(commands: list[dict], game_state: dict, team_id: int, player_id: int, position_label: str, log) -> list[dict]:
     """Deterministic safety rules applied to every command before it is sent.
 
@@ -304,47 +295,27 @@ def adjust_commands(commands: list[dict], game_state: dict, team_id: int, player
     return commands
 
 
-def extract_tool_commands(messages: list, team_id: int, player_id: int) -> list[dict]:
-    """Return the command produced by the latest successful ``cmd_*`` tool call this turn.
-
-    Walks backwards through the conversation and stops at the user prompt that
-    started the current turn (a user message with a text block), so commands
-    from previous ticks restored by the memory session are never reused.
-    """
-    current_turn = _current_turn(messages)
-
-    cmd_tool_ids = set()
-    for message in current_turn:
-        for block in message.get("content", []) or []:
-            tool_use = block.get("toolUse")
-            if tool_use and str(tool_use.get("name", "")).startswith(COMMAND_TOOL_PREFIX):
-                cmd_tool_ids.add(tool_use.get("toolUseId"))
-
-    # current_turn is newest-first, so the first match is the latest command.
-    for message in current_turn:
-        for block in reversed(message.get("content", []) or []):
-            result = block.get("toolResult")
-            if not result or result.get("toolUseId") not in cmd_tool_ids:
-                continue
-            if result.get("status") != "success":
-                continue
-            for item in result.get("content", []) or []:
-                text = item.get("text")
-                if text:
-                    commands = parse_commands(text, team_id, player_id)
-                    if commands:
-                        return commands[:1]
-    return []
-
-
 def _limit_to_one_command(commands: list[dict], log, position_label: str, source: str) -> list[dict]:
     if len(commands) > 1:
         log.warn(f"{position_label} produced {len(commands)} commands from {source}; keeping only the first command")
     return commands[:1]
 
 
-EVAL_TOOL = "evaluate-shot___evaluate_shot"
+EVAL_TOOL = "evaluate-shot___evaluate_shot"  # Gateway name
 AIM_LOCATIONS = ("TL", "TR", "BL", "BR", "CENTER")
+
+# Gateway analysis tools. The model calls them itself, but only the ones on its
+# position's allow-list (shared_prompt.POSITION_ANALYSIS) are registered, each
+# runs at most once per tick, and the handler supplies game_state/team_id/
+# player_id so the model never copies the state into a tool call.
+GATEWAY_TOOLS = {
+    "evaluate_shot": "evaluate-shot___evaluate_shot",
+    "calculate_pass_options": "calculate-pass-options___calculate_pass_options",
+    "find_open_space": "find-open-space___find_open_space",
+    "get_defensive_assignment": "get-defensive-assignment___get_defensive_assignment",
+}
+ANALYSIS_BY_POSITION = POSITION_ANALYSIS  # single source: shared_prompt
+SPACE_ZONE = {"DEF": "defense", "MID": "midfield", "FWD1": "attack", "FWD2": "attack"}
 
 
 def _tool_result_json(result, log, position_label: str):
@@ -391,20 +362,136 @@ def call_evaluate_shot(mcp_client, game_state: dict, team_id: int, player_id: in
     return _tool_result_json(result, log, position_label)
 
 
+def _unwrap_gateway_text(result):
+    """Parsed value of a Gateway tool result. Lambda envelopes ({"body": "..."}) are unwrapped."""
+    if not isinstance(result, dict):
+        return None
+    for item in result.get("content", []) or []:
+        text = item.get("text") if isinstance(item, dict) else None
+        if not text:
+            continue
+        try:
+            data = json.loads(text)
+        except ValueError:
+            return text
+        if isinstance(data, dict) and isinstance(data.get("body"), str):
+            try:
+                data = json.loads(data["body"])
+            except ValueError:
+                pass
+        return data
+    return None
+
+
+def _call_analysis(mcp_client, name: str, args: dict, position_label: str, log):
+    """One Gateway analysis call. Returns (name, parsed result or None, ms)."""
+    started = time.monotonic()
+    try:
+        result = mcp_client.call_tool_sync(
+            tool_use_id=f"{name}-{time.time_ns()}",
+            name=GATEWAY_TOOLS[name],
+            arguments=args,
+        )
+        data = _unwrap_gateway_text(result)
+    except Exception as e:
+        log.warn(f"{position_label} gateway {name} failed: {e}")
+        return name, None, (time.monotonic() - started) * 1000
+    ms = (time.monotonic() - started) * 1000
+    if data is None or (isinstance(data, dict) and "error" in data):
+        log.warn(f"{position_label} gateway {name} unusable after {ms:.0f}ms: {str(data)[:200]}")
+        return name, None, ms
+    log.info(f"{position_label} gateway {name} {ms:.0f}ms: {json.dumps(data, default=str)[:300]}")
+    return name, data, ms
+
+
+class TickTools:
+    """This tick's analysis tools for one position, plus what they returned."""
+
+    def __init__(self, mcp_client, game_state, team_id, player_id, position_label, log):
+        self.results: dict = {}      # tool name -> parsed result (usable results only)
+        self.called: list = []       # tool names called this tick, in order
+        self._mcp = mcp_client
+        self._base = {"game_state": game_state, "team_id": team_id, "player_id": player_id}
+        self._label = position_label
+        self._log = log
+        self._lock = threading.Lock()
+        self._cache: dict = {}
+        self.tools = self._build()
+
+    def _run(self, name: str, extra: dict | None = None) -> str:
+        with self._lock:
+            if name in self._cache:
+                return self._cache[name]
+            self._cache[name] = "Already called this tick; use the earlier result and answer now."
+            self.called.append(name)
+        args = dict(self._base)
+        args.update(extra or {})
+        _, data, _ = _call_analysis(self._mcp, name, args, self._label, self._log)
+        if data is None:
+            text = "Unavailable; choose from the state summary alone."
+        else:
+            self.results[name] = data
+            text = json.dumps(data, default=str)[:1500]
+        with self._lock:
+            self._cache[name] = "Already called this tick; result was: " + text
+        return text
+
+    def _make(self, name: str):
+        """One zero-hidden-argument tool function for `name` (schema = its real params only)."""
+        if name == "find_open_space":
+            default_zone = SPACE_ZONE.get(self._label, "midfield")
+
+            def find_open_space(zone: str = "") -> str:
+                zone = zone if zone in ("attack", "midfield", "defense") else default_zone
+                return self._run(name, {"zone": zone})
+            return find_open_space
+
+        def no_args() -> str:
+            return self._run(name)
+        return no_args
+
+    def _build(self) -> list:
+        allowed = ANALYSIS_BY_POSITION.get(self._label, [])
+        if self._mcp is None or not allowed:
+            return []
+        return [
+            tool(name=name, description=ANALYSIS_SPEC[name])(_rename(self._make(name), name))
+            for name in allowed
+        ]
+
+
+def _rename(fn, name: str):
+    fn.__name__ = name
+    fn.__qualname__ = name
+    return fn
+
+
+def build_analysis_tools(mcp_client, game_state: dict, team_id: int, player_id: int,
+                         position_label: str, log) -> TickTools:
+    """Tools the model may call this tick: only this position's allow-list."""
+    return TickTools(mcp_client, game_state, team_id, player_id, position_label, log)
+
+
+def tick_message(state_summary: str, team_id: int, player_id: int) -> str:
+    return f"{state_summary}\n\nteam_id={team_id}, player_id={player_id}"
+
+
 def _shot_gate(commands: list[dict], game_state: dict, team_id: int, player_id: int,
-               mcp_client, log, position_label: str) -> list[dict]:
-    """Every forward SHOOT is checked by evaluate_shot before it is sent.
+               mcp_client, log, position_label: str, precomputed: dict | None = None) -> list[dict]:
+    """Every SHOOT by a midfielder or forward is checked by evaluate_shot before it is sent.
 
     should_shoot true  -> keep SHOOT, use the tool's aim and power.
     should_shoot false -> PASS to the most advanced teammate, else move forward.
     No usable result   -> the shot is allowed unchanged and the gap is logged.
     """
-    if player_id not in FORWARD_IDS:
+    if player_id not in SHOOTER_IDS:
         return commands
     if not any(c.get("commandType") == "SHOOT" for c in commands):
         return commands
 
-    result = call_evaluate_shot(mcp_client, game_state, team_id, player_id, log, position_label)
+    result = precomputed
+    if result is None:
+        result = call_evaluate_shot(mcp_client, game_state, team_id, player_id, log, position_label)
     if result is None:
         log.warn(f"{position_label} evaluate_shot unavailable; shot sent unchecked")
         return commands
@@ -481,35 +568,42 @@ def create_memory_gateway_invoke_handler(
             )
             log.info(f"{position_label} memory+gateway agent invoked for team {team_id}, controlling player {effective_pid}.")
 
-            ctx = mcp_client if mcp_client is not None else contextlib.nullcontext()
-            with ctx:
-                response = agent(state_summary)
+            # The Gateway session stays open for the whole turn: the analysis and
+            # the shot check both call it.
+            with (mcp_client if mcp_client is not None else contextlib.nullcontext()):
+                t_start = time.monotonic()
+                tick_tools = build_analysis_tools(mcp_client, game_state, team_id, effective_pid, position_label, log)
+                response = agent(tick_message(state_summary, team_id, effective_pid), tools=tick_tools.tools)
                 response_text = str(response)
+                t_model = time.monotonic()
+                shot_result = tick_tools.results.get("evaluate_shot")
+                log.info(f"{position_label} tools offered={[getattr(t, 'tool_name', '?') for t in tick_tools.tools]} called={tick_tools.called}")
                 log.info(f"{position_label} raw LLM response: {response_text}")
-                log.info(f"{position_label} tools used this turn: {tools_used_this_turn(agent.messages)}")
 
-                commands = extract_tool_commands(agent.messages, team_id, effective_pid)
-                source = "command tool"
-                if not commands:
-                    def on_recovered(raw: str) -> None:
-                        # The model wrote Python-flavoured JSON (usually True/False/None).
-                        # Recovered rather than dropped; logged so the rate is visible.
-                        log.warn(f"{position_label} recovered malformed JSON from the model: {raw[:200]}")
+                def on_recovered(raw: str) -> None:
+                    # The model wrote Python-flavoured JSON (usually True/False/None).
+                    # Recovered rather than dropped; logged so the rate is visible.
+                    log.warn(f"{position_label} recovered malformed JSON from the model: {raw[:200]}")
 
-                    commands = parse_commands(response_text, team_id, effective_pid, on_recovered)
-                    source = "raw response"
-
+                commands = parse_commands(response_text, team_id, effective_pid, on_recovered)
                 if commands:
-                    commands = _limit_to_one_command(commands, log, position_label, source)
+                    commands = _limit_to_one_command(commands, log, position_label, "JSON response")
+                    commands = enforce_position(commands, position_label, log)
+                if commands:
                     commands = adjust_commands(commands, game_state, team_id, effective_pid, position_label, log)
-                    commands = _shot_gate(commands, game_state, team_id, effective_pid, mcp_client, log, position_label)
-                    log.info(f"{position_label} {source} returned: {json.dumps(commands)}")
+                    commands = _shot_gate(commands, game_state, team_id, effective_pid, mcp_client, log, position_label, shot_result)
+                    log.info(f"{position_label} returned: {json.dumps(commands)}")
                 else:
-                    log.warn(f"LLM parse failed, using fallback. Response: {response_text[:200]}")
+                    log.warn(f"LLM parse failed or out of range, using fallback. Response: {response_text[:200]}")
                     commands = fallback_fn(game_state, team_id, effective_pid)
                     commands = adjust_commands(commands, game_state, team_id, effective_pid, position_label, log)
-                    commands = _shot_gate(commands, game_state, team_id, effective_pid, mcp_client, log, position_label)
+                    commands = _shot_gate(commands, game_state, team_id, effective_pid, mcp_client, log, position_label, shot_result)
                     log.info(f"Fallback returned {len(commands)} commands")
+                t_end = time.monotonic()
+                log.info(
+                    f"{position_label} timing ms: model+tools={(t_model - t_start) * 1000:.0f} "
+                    f"total={(t_end - t_start) * 1000:.0f}"
+                )
             yield json.dumps(commands)
 
         except Exception as e:

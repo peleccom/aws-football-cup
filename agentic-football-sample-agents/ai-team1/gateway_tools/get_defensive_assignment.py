@@ -38,7 +38,8 @@ def lambda_handler(event, context):
     """
     try:
         # Parse input
-        body = json.loads(event.get("body", "{}"))
+        # Gateway passes arguments directly; a body-wrapped event is also accepted.
+        body = event if "game_state" in event else json.loads(event.get("body") or "{}")
         game_state = body.get("game_state", {})
         team_id = body.get("team_id", 0)
         player_id = body.get("player_id", 0)

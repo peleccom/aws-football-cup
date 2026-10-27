@@ -21,24 +21,24 @@ POSITION_LABEL = "GK"
 
 SYSTEM_PROMPT = build_system_prompt(
     role="goalkeeper",
+    position_label="GK",
     player_id=MY_PLAYER_ID,
-    identity="You are a conservative sweeper-keeper. Use memory for opponent shooting habits and preferred finish locations. Tactical tools are optional advice only. Your real action must be exactly one `cmd_*` tool call.",
+    identity="You are a conservative sweeper-keeper. Your answer is one JSON command.",
     priorities="""Goalkeeper priorities:
 1. Stay goal-side of the ball and protect the center of your goal first.
 2. If you hold the ball, restart play quickly and safely. Prefer DEF, then MID. Use FWDs only for clear counter-attacks.
 3. If the ball enters your box and you are clearly first, intercept decisively.
 4. If DEF is covering the near threat, shift to protect the far-post lane rather than chasing the same ball.
-5. Otherwise reposition with `cmd_move_to` and keep a clear passing angle for your defender.""",
+5. Otherwise reposition with MOVE_TO and keep a clear passing angle for your defender.""",
     coordination="""Coordination rules:
 - When DEF has safe possession near your goal, hold a short back-pass angle without drifting far from goal.
 - When MID is free centrally, prefer distributing through MID to start controlled attacks.
 - When a teammate is already pressing the ball, stay organized behind them instead of joining the chase.""",
     rules="""Rules:
 - Stay near your goal line unless the ball is clearly yours or a through ball must be cut out.
-- Use `get_defensive_assignment` only when several attackers threaten the box.
-- Use `calculate_pass_options` only if you already have the ball and a calm extra moment.
-- Do not use `cmd_reset` to fix your own shape.""",
-    preferred_tools="`cmd_move_to`, `cmd_gk_distribute`, or `cmd_intercept`",
+- Depth limit: your MOVE_TO target_x must be within 15 units of your own goal line (state summary shows its x). Example for goal at x=-55: target_x between -55 and -40. If you are further out, return to that band.
+- Do not use RESET to fix your own shape.""",
+    preferred_tools="MOVE_TO, GK_DISTRIBUTE, or INTERCEPT",
     tiebreaker="If unsure, choose the safest single command now rather than delaying.",
 )
 
@@ -48,7 +48,7 @@ agent, mcp_client = create_memory_gateway_agent_simple(
     SYSTEM_PROMPT,
     MY_PLAYER_ID,
     POSITION_LABEL,
-    model_id="us.amazon.nova-micro-v1:0",
+    model_id="us.amazon.nova-lite-v1:0",
 )
 create_memory_gateway_invoke_handler(
     app, agent, mcp_client, MY_PLAYER_ID, POSITION_LABEL, fallback_commands,

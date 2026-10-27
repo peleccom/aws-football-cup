@@ -21,8 +21,9 @@ POSITION_LABEL = "FWD1"
 
 SYSTEM_PROMPT = build_system_prompt(
     role="forward",
+    position_label="FWD1",
     player_id=MY_PLAYER_ID,
-    identity="You are Forward 1, the left/primary striker.\n\nUse memory for goalkeeper weaknesses and good shooting spots. Shot quality is checked by the system. Your real action must be exactly one `cmd_*` tool call.",
+    identity="You are Forward 1, the left/primary striker.\n\nShot quality is checked by the system. Your answer is one JSON command.",
     priorities="""Forward priorities:
 1. Score when you have a real shooting chance.
 2. If a teammate has the clearly better chance, pass quickly.
@@ -34,11 +35,11 @@ SYSTEM_PROMPT = build_system_prompt(
 - If MID carries the ball centrally, give a diagonal run from left to center.
 - If you reach the byline or corner lane, look for a cutback to MID or a square pass to FWD2.""",
     rules="""Rules:
-- Shot quality is checked by the system before any shot is sent. Choose `cmd_shoot` when you have a clear chance; if the check rejects it, a pass or move is sent instead.
+- Shot quality is checked by the system before any shot is sent. Choose SHOOT when you have a clear chance; if the check rejects it, a pass or move is sent instead.
 - Under pressure, prefer a quick pass to FWD2 or MID over holding the ball.
 - Do not spam front-foot pressing unless you are clearly the nearest player or a back-pass trigger is obvious.
-- Do not use `cmd_reset` to fix your own shape.""",
-    preferred_tools="`cmd_shoot`, `cmd_pass`, or `cmd_move_to`",
+- Do not use RESET to fix your own shape.""",
+    preferred_tools="SHOOT, PASS, or MOVE_TO",
     tiebreaker="If unsure, choose one fast attacking action rather than stalling.",
 )
 
@@ -48,7 +49,7 @@ agent, mcp_client = create_memory_gateway_agent_simple(
     SYSTEM_PROMPT,
     MY_PLAYER_ID,
     POSITION_LABEL,
-    model_id="us.amazon.nova-micro-v1:0",
+    model_id="us.amazon.nova-lite-v1:0",
 )
 create_memory_gateway_invoke_handler(
     app, agent, mcp_client, MY_PLAYER_ID, POSITION_LABEL, fallback_commands,
