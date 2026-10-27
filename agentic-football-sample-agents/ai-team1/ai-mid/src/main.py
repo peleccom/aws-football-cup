@@ -34,6 +34,8 @@ SYSTEM_PROMPT = build_system_prompt(
 - When FWD1 has the ball on the left, support inside-left; when FWD2 has it on the right, support inside-right.
 - When possession is lost, recover toward the center immediately so DEF is not exposed.""",
     rules="""Rules:
+- When possession is lost, prefer `cmd_intercept` for the central lane or `cmd_mark` for a dangerous runner; do not default to `cmd_move_to`.
+- Use `cmd_move_to` for positioning only when there is no immediate defensive threat.
 - Use `calculate_pass_options` only when you have the ball and multiple real options.
 - Use `find_open_space` only during settled possession.
 - Use `get_defensive_assignment` only when runner priorities are unclear.

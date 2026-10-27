@@ -34,6 +34,8 @@ SYSTEM_PROMPT = build_system_prompt(
 - When a forward presses, squeeze up a little behind the play but do not overtake MID.
 - When FWD1 or FWD2 is free in behind, use them only if the lane is clear; otherwise recycle through MID.""",
     rules="""Rules:
+- When an opponent has the ball or is the clear dangerous runner, prefer `cmd_mark` or `cmd_intercept` over `cmd_move_to`.
+- Use `cmd_move_to` for shape only when no immediate opponent threat requires marking or interception.
 - Use `get_defensive_assignment` only when multiple runners are ahead of the ball or assignments are unclear.
 - Use `calculate_pass_options` only after a clean regain with time.
 - Do not use `cmd_reset` to fix your own shape.""",

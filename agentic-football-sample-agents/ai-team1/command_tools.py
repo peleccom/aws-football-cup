@@ -6,12 +6,12 @@ match logs (``x``/``y`` instead of ``target_x``/``target_y``, ``target_player``
 instead of ``target_player_id``, tactical tool names like ``EVALUATE_SHOT``
 emitted as commands).
 
-Each enabled position-specific tool:
-  1. returns a one-element command array (teamId/playerId are added later by
-     ``parse_commands`` in the invoke handler), and
-  2. asks the agent loop to stop after the current tool batch, so the model is
-     not called a second time just to restate the command. That saves one full
-     Bedrock round-trip per tick.
+Each tool returns a one-element command array. teamId/playerId are added later
+by ``parse_commands`` in the invoke handler. The tool does NOT cancel the agent
+loop: cancelling with a message wrote the command JSON as an extra assistant
+turn next to the real toolUse, leaving consecutive assistant messages in memory
+that Bedrock rejects ("invalid sequence as part of ToolUse"). Cost: one extra
+model call per tick, whose text reply is ignored.
 
 Parameter names/enums follow the command spec used by every team prompt:
   MOVE_TO: target_x, target_y, sprint
@@ -31,7 +31,6 @@ deploy_all.py stages this file into each agent directory next to
 memory_gateway_agent_base.py.
 """
 
-import json
 import logging
 import os
 
@@ -64,21 +63,8 @@ def _move_bounds() -> tuple[float, float, float, float]:
 
 
 def _finish(tool_context: ToolContext, command_type: str, parameters: dict, duration: int) -> list[dict]:
-    """Build the command and stop the agent loop after this tool batch.
-
-    The command JSON is also passed as the cancel message so Strands appends it
-    as the final assistant message. That keeps the persisted memory history
-    alternating user/assistant (Bedrock rejects two user turns in a row) and
-    makes ``str(response)`` the command itself.
-    """
-    commands = [{"commandType": command_type, "parameters": parameters, "duration": max(0, int(duration))}]
-    try:
-        tool_context.agent.cancel(message=json.dumps(commands), after_current_tools=True)
-    except (AttributeError, TypeError) as e:
-        # Older Strands without deferred cancel: the model just gets one more
-        # turn; the handler still extracts the command from the tool result.
-        logger.debug(f"deferred cancel unavailable: {e}")
-    return commands
+    """Build the one-element command array. No loop cancellation (see module doc)."""
+    return [{"commandType": command_type, "parameters": parameters, "duration": max(0, int(duration))}]
 
 
 def _pick(value, allowed: tuple, default: str) -> str:
@@ -217,13 +203,19 @@ def cmd_slide_tackle(
 
 @tool(name="cmd_gk_distribute", context=True)
 def cmd_gk_distribute(tool_context: ToolContext, target_player_id: int, method: str = "THROW") -> list[dict]:
-    """FINAL ACTION (goalkeeper holding the ball only): distribute to a teammate.
+    """FINAL ACTION (goalkeeper holding the ball only): distribute to DEF or MID.
 
     Args:
-        target_player_id: Teammate id (1=DEF, 2=MID, 3=FWD1, 4=FWD2).
+        target_player_id: Safe outlet id (1=DEF or 2=MID).
         method: THROW or KICK.
     """
-    params = {"target_player_id": int(target_player_id), "method": _pick(method, GK_METHODS, "THROW")}
+    try:
+        target = int(target_player_id)
+    except (TypeError, ValueError):
+        target = 1
+    if target not in (1, 2):
+        target = 1
+    params = {"target_player_id": target, "method": _pick(method, GK_METHODS, "THROW")}
     return _finish(tool_context, "GK_DISTRIBUTE", params, 0)
 
 
@@ -272,7 +264,7 @@ COMMAND_TOOL_NAMES = {t.tool_name for t in COMMAND_TOOLS}
 POSITION_COMMAND_TOOLS = {
     "GK": [cmd_move_to, cmd_gk_distribute, cmd_intercept, cmd_press_ball, cmd_set_stance],
     "DEF": [cmd_move_to, cmd_pass, cmd_mark, cmd_follow_player, cmd_intercept, cmd_press_ball, cmd_slide_tackle, cmd_set_stance],
-    "MID": [cmd_move_to, cmd_pass, cmd_shoot, cmd_intercept, cmd_press_ball, cmd_set_stance],
+    "MID": [cmd_move_to, cmd_pass, cmd_shoot, cmd_mark, cmd_intercept, cmd_press_ball, cmd_set_stance],
     "FWD1": [cmd_move_to, cmd_pass, cmd_shoot, cmd_press_ball, cmd_set_stance],
     "FWD2": [cmd_move_to, cmd_pass, cmd_shoot, cmd_press_ball, cmd_set_stance],
 }

@@ -1,7 +1,7 @@
 {
   "team_name": "TeamStrandsMemGW",
   "project_name": "t1",
-  "account_id": "438719838632",
+  "account_id": "051453340489",
   "region": "us-east-1",
   "deployment_date": "auto-generated",
   "agents": [
@@ -9,40 +9,40 @@
       "position": "Goalkeeper",
       "player_id": 0,
       "runtime_name": "ai_gk",
-      "runtime_id": "t1_ai_gk-RWRqafAoxb",
-      "arn": "arn:aws:bedrock-agentcore:us-east-1:438719838632:runtime/t1_ai_gk-RWRqafAoxb",
+      "runtime_id": "t1_ai_gk-FsFJzwHBKj",
+      "arn": "arn:aws:bedrock-agentcore:us-east-1:051453340489:runtime/t1_ai_gk-FsFJzwHBKj",
       "description": "Goalkeeper with memory and gateway tools"
     },
     {
       "position": "Defender",
       "player_id": 1,
       "runtime_name": "ai_def",
-      "runtime_id": "t1_ai_def-eFADfl5kIF",
-      "arn": "arn:aws:bedrock-agentcore:us-east-1:438719838632:runtime/t1_ai_def-eFADfl5kIF",
+      "runtime_id": "t1_ai_def-bJMxSi6rm4",
+      "arn": "arn:aws:bedrock-agentcore:us-east-1:051453340489:runtime/t1_ai_def-bJMxSi6rm4",
       "description": "Defender with memory and gateway tools"
     },
     {
       "position": "Midfielder",
       "player_id": 2,
       "runtime_name": "ai_mid",
-      "runtime_id": "t1_ai_mid-qlUH3HC3iz",
-      "arn": "arn:aws:bedrock-agentcore:us-east-1:438719838632:runtime/t1_ai_mid-qlUH3HC3iz",
+      "runtime_id": "t1_ai_mid-Bx7u94451b",
+      "arn": "arn:aws:bedrock-agentcore:us-east-1:051453340489:runtime/t1_ai_mid-Bx7u94451b",
       "description": "Midfielder with memory and gateway tools"
     },
     {
       "position": "Forward 1",
       "player_id": 3,
       "runtime_name": "ai_fwd1",
-      "runtime_id": "t1_ai_fwd1-9FkTqfHpGA",
-      "arn": "arn:aws:bedrock-agentcore:us-east-1:438719838632:runtime/t1_ai_fwd1-9FkTqfHpGA",
+      "runtime_id": "t1_ai_fwd1-0fUgsRDEIG",
+      "arn": "arn:aws:bedrock-agentcore:us-east-1:051453340489:runtime/t1_ai_fwd1-0fUgsRDEIG",
       "description": "Forward 1 with memory and gateway tools"
     },
     {
       "position": "Forward 2",
       "player_id": 4,
       "runtime_name": "ai_fwd2",
-      "runtime_id": "t1_ai_fwd2-2PTkSfDLN0",
-      "arn": "arn:aws:bedrock-agentcore:us-east-1:438719838632:runtime/t1_ai_fwd2-2PTkSfDLN0",
+      "runtime_id": "t1_ai_fwd2-b7O6wF94Z6",
+      "arn": "arn:aws:bedrock-agentcore:us-east-1:051453340489:runtime/t1_ai_fwd2-b7O6wF94Z6",
       "description": "Forward 2 with memory and gateway tools"
     }
   ],
@@ -54,9 +54,9 @@
     },
     "gateway": {
       "name": "tactical-tools",
-      "gateway_id": "tt-fklypzll4u",
-      "gateway_arn": "arn:aws:bedrock-agentcore:us-east-1:438719838632:gateway/tt-fklypzll4u",
-      "gateway_url": "https://tt-fklypzll4u.gateway.bedrock-agentcore.us-east-1.amazonaws.com/mcp",
+      "gateway_id": "tt-iss15sxdyt",
+      "gateway_arn": "arn:aws:bedrock-agentcore:us-east-1:051453340489:gateway/tt-iss15sxdyt",
+      "gateway_url": "https://tt-iss15sxdyt.gateway.bedrock-agentcore.us-east-1.amazonaws.com/mcp",
       "env_var": "AGENTCORE_GATEWAY_TACTICAL_TOOLS_URL",
       "tools": [
         "calculate_pass_options",

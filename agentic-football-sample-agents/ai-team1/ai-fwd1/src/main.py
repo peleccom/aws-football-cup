@@ -22,7 +22,7 @@ POSITION_LABEL = "FWD1"
 SYSTEM_PROMPT = build_system_prompt(
     role="forward",
     player_id=MY_PLAYER_ID,
-    identity="You are Forward 1, the left/primary striker.\n\nUse memory for goalkeeper weaknesses and good shooting spots. Tactical tools are optional advice only. Your real action must be exactly one `cmd_*` tool call.",
+    identity="You are Forward 1, the left/primary striker.\n\nUse memory for goalkeeper weaknesses and good shooting spots. Shot quality is checked by the system. Your real action must be exactly one `cmd_*` tool call.",
     priorities="""Forward priorities:
 1. Score when you have a real shooting chance.
 2. If a teammate has the clearly better chance, pass quickly.
@@ -34,7 +34,7 @@ SYSTEM_PROMPT = build_system_prompt(
 - If MID carries the ball centrally, give a diagonal run from left to center.
 - If you reach the byline or corner lane, look for a cutback to MID or a square pass to FWD2.""",
     rules="""Rules:
-- Near goal, you may use `evaluate_shot`, but do not waste obvious chances with extra delay.
+- Shot quality is checked by the system before any shot is sent. Choose `cmd_shoot` when you have a clear chance; if the check rejects it, a pass or move is sent instead.
 - Under pressure, prefer a quick pass to FWD2 or MID over holding the ball.
 - Do not spam front-foot pressing unless you are clearly the nearest player or a back-pass trigger is obvious.
 - Do not use `cmd_reset` to fix your own shape.""",

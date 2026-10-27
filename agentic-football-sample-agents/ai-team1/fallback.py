@@ -159,8 +159,13 @@ def _on_ball(cfg, game_state, players, team_id, my_player_id, pos, my_goal_x, op
     if cfg.possession_action == "GK_DISTRIBUTE":
         teammates = [p for p in players if _is_my_team(p, team_id) and _player_idx(p) != my_player_id]
         if teammates:
-            nearest = min(teammates, key=lambda p: dist(p.get("position", {}), pos))
-            return [_cmd("GK_DISTRIBUTE", my_player_id, team_id, {"target_player_id": _player_idx(nearest), "method": "THROW"})]
+            # Under pressure, use the safest build-out outlet rather than the
+            # nearest forward: DEF first, then MID, then any available player.
+            by_role = { _player_idx(player): player for player in teammates }
+            target = next((by_role[player_id] for player_id in (1, 2) if player_id in by_role), None)
+            if target is None:
+                target = min(teammates, key=lambda p: dist(p.get("position", {}), pos))
+            return [_cmd("GK_DISTRIBUTE", my_player_id, team_id, {"target_player_id": _player_idx(target), "method": "THROW"})]
         return [_cmd("GK_DISTRIBUTE", my_player_id, team_id, {"target_player_id": 1, "method": "THROW"})]
 
     if cfg.possession_action == "PASS":

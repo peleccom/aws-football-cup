@@ -136,11 +136,12 @@ def _wrap_tool(tool, position_label: str):
 
 
 def _wrap_tools_with_logging(position_label: str, tools: list):
-    wrapped_tools = [_wrap_tool(tool, position_label) for tool in tools]
     logger.info(
         f"{position_label} loaded MCP tools: {[_tool_name(tool) for tool in tools]}"
     )
-    return wrapped_tools
+    # MCP tools must retain their native Strands tool specification. Wrapping
+    # them as plain Python callables makes the registry reject their schema.
+    return tools
 
 
 def _create_gateway_transport():
