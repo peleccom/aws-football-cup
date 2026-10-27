@@ -15,6 +15,8 @@ import math
 import os
 import threading
 import time
+from concurrent.futures import TimeoutError as FutureTimeout
+from datetime import timedelta
 from typing import Callable
 from strands import Agent, tool
 from strands.tools.mcp.mcp_client import MCPClient
@@ -301,6 +303,75 @@ def _limit_to_one_command(commands: list[dict], log, position_label: str, source
     return commands[:1]
 
 
+# --- Gateway session --------------------------------------------------------
+# One MCP session stays open across ticks: opening one cost ~0.6 s every tick,
+# while a call on an open session takes ~0.25 s. A failed call drops the session
+# and reopens it once. Every call has a timeout so a stalled Gateway can never
+# hold a tick (one tick once took 383 s with no timeout).
+GATEWAY_CALL_TIMEOUT_S = float(os.environ.get("GATEWAY_CALL_TIMEOUT_S", "2.5"))
+TICK_DEADLINE_S = float(os.environ.get("TICK_DEADLINE_S", "4.0"))
+_MCP_LOCK = threading.Lock()
+_MCP_UP = False
+_TICK_POOL = ThreadPoolExecutor(max_workers=4)
+
+
+def ensure_mcp(mcp_client, log) -> bool:
+    """Open the Gateway session if it is not open. Returns True when usable."""
+    global _MCP_UP
+    if mcp_client is None:
+        return False
+    with _MCP_LOCK:
+        if _MCP_UP:
+            return True
+        try:
+            started = time.monotonic()
+            mcp_client.start()
+            _MCP_UP = True
+            log.info(f"gateway session opened in {(time.monotonic() - started) * 1000:.0f}ms")
+        except Exception as e:
+            log.warn(f"gateway session failed to open: {e}")
+            try:
+                mcp_client.stop(None, None, None)
+            except Exception:
+                pass
+            return False
+    return True
+
+
+def reset_mcp(mcp_client, log) -> None:
+    global _MCP_UP
+    with _MCP_LOCK:
+        _MCP_UP = False
+        try:
+            mcp_client.stop(None, None, None)
+        except Exception:
+            pass
+
+
+def gateway_call(mcp_client, tool_key: str, args: dict, log, label: str):
+    """Call one Gateway tool on the open session; reconnect and retry once on failure.
+
+    Returns the MCP result dict, or None when the tool is unavailable.
+    """
+    for attempt in (1, 2):
+        if not ensure_mcp(mcp_client, log):
+            return None
+        try:
+            result = mcp_client.call_tool_sync(
+                tool_use_id=f"{tool_key}-{time.time_ns()}",
+                name=GATEWAY_TOOLS[tool_key],
+                arguments=args,
+                read_timeout_seconds=timedelta(seconds=GATEWAY_CALL_TIMEOUT_S),
+            )
+            if isinstance(result, dict) and result.get("status") == "error":
+                raise RuntimeError(str(result.get("content"))[:200])
+            return result
+        except Exception as e:
+            log.warn(f"{label} gateway {tool_key} attempt {attempt} failed: {e}")
+            reset_mcp(mcp_client, log)
+    return None
+
+
 EVAL_TOOL = "evaluate-shot___evaluate_shot"  # Gateway name
 AIM_LOCATIONS = ("TL", "TR", "BL", "BR", "CENTER")
 
@@ -347,17 +418,15 @@ def _tool_result_json(result, log, position_label: str):
 
 
 def call_evaluate_shot(mcp_client, game_state: dict, team_id: int, player_id: int, log, position_label: str):
-    """Call the Gateway evaluate_shot tool directly. Must run inside `with mcp_client:`."""
+    """Call the Gateway evaluate_shot tool directly (used when the model skipped it)."""
     if mcp_client is None:
         return None
-    try:
-        result = mcp_client.call_tool_sync(
-            tool_use_id=f"eval-{player_id}-{time.time_ns()}",
-            name=EVAL_TOOL,
-            arguments={"game_state": game_state, "team_id": team_id, "player_id": player_id},
-        )
-    except Exception as e:
-        log.warn(f"{position_label} evaluate_shot call failed: {e}")
+    result = gateway_call(
+        mcp_client, "evaluate_shot",
+        {"game_state": game_state, "team_id": team_id, "player_id": player_id},
+        log, position_label,
+    )
+    if result is None:
         return None
     return _tool_result_json(result, log, position_label)
 
@@ -386,22 +455,19 @@ def _unwrap_gateway_text(result):
 def _call_analysis(mcp_client, name: str, args: dict, position_label: str, log):
     """One Gateway analysis call. Returns (name, parsed result or None, ms)."""
     started = time.monotonic()
-    try:
-        result = mcp_client.call_tool_sync(
-            tool_use_id=f"{name}-{time.time_ns()}",
-            name=GATEWAY_TOOLS[name],
-            arguments=args,
-        )
-        data = _unwrap_gateway_text(result)
-    except Exception as e:
-        log.warn(f"{position_label} gateway {name} failed: {e}")
-        return name, None, (time.monotonic() - started) * 1000
+    result = gateway_call(mcp_client, name, args, log, position_label)
     ms = (time.monotonic() - started) * 1000
+    data = _unwrap_gateway_text(result) if result is not None else None
     if data is None or (isinstance(data, dict) and "error" in data):
         log.warn(f"{position_label} gateway {name} unusable after {ms:.0f}ms: {str(data)[:200]}")
         return name, None, ms
     log.info(f"{position_label} gateway {name} {ms:.0f}ms: {json.dumps(data, default=str)[:300]}")
     return name, data, ms
+
+
+# The model writes its reasoning right after tool results (~90 tokens, ~0.5 s) and ignores
+# the system prompt on this; the reminder sits where it starts writing.
+REPLY_REMINDER = "\n\nNow reply with ONLY the JSON array for your one command. No <thinking>, no explanation."
 
 
 class TickTools:
@@ -432,6 +498,7 @@ class TickTools:
         else:
             self.results[name] = data
             text = json.dumps(data, default=str)[:1500]
+        text += REPLY_REMINDER
         with self._lock:
             self._cache[name] = "Already called this tick; result was: " + text
         return text
@@ -473,7 +540,8 @@ def build_analysis_tools(mcp_client, game_state: dict, team_id: int, player_id: 
 
 
 def tick_message(state_summary: str, team_id: int, player_id: int) -> str:
-    return f"{state_summary}\n\nteam_id={team_id}, player_id={player_id}"
+    # The handler injects team_id/player_id into every tool call; the model needs neither.
+    return state_summary
 
 
 def _shot_gate(commands: list[dict], game_state: dict, team_id: int, player_id: int,
@@ -542,6 +610,9 @@ def create_memory_gateway_invoke_handler(
     """
     log = app.logger
     last_resort = build_last_resort(fallback_cfg, my_player_id)
+    # Open the Gateway session while the container starts so the first tick does not pay for it.
+    if mcp_client is not None:
+        threading.Thread(target=ensure_mcp, args=(mcp_client, log), daemon=True).start()
 
     @app.entrypoint
     async def invoke(payload, context):
@@ -568,42 +639,44 @@ def create_memory_gateway_invoke_handler(
             )
             log.info(f"{position_label} memory+gateway agent invoked for team {team_id}, controlling player {effective_pid}.")
 
-            # The Gateway session stays open for the whole turn: the analysis and
-            # the shot check both call it.
-            with (mcp_client if mcp_client is not None else contextlib.nullcontext()):
-                t_start = time.monotonic()
-                tick_tools = build_analysis_tools(mcp_client, game_state, team_id, effective_pid, position_label, log)
-                response = agent(tick_message(state_summary, team_id, effective_pid), tools=tick_tools.tools)
-                response_text = str(response)
-                t_model = time.monotonic()
-                shot_result = tick_tools.results.get("evaluate_shot")
-                log.info(f"{position_label} tools offered={[getattr(t, 'tool_name', '?') for t in tick_tools.tools]} called={tick_tools.called}")
-                log.info(f"{position_label} raw LLM response: {response_text}")
+            # The Gateway session is persistent (ensure_mcp opens it on first use).
+            t_start = time.monotonic()
+            tick_tools = build_analysis_tools(mcp_client, game_state, team_id, effective_pid, position_label, log)
+            future = _TICK_POOL.submit(agent, tick_message(state_summary, team_id, effective_pid), tick_tools.tools)
+            try:
+                response = future.result(timeout=TICK_DEADLINE_S)
+            except FutureTimeout:
+                raise TimeoutError(f"model/tools exceeded the {TICK_DEADLINE_S}s tick deadline")
+            response_text = str(response)
+            t_model = time.monotonic()
+            shot_result = tick_tools.results.get("evaluate_shot")
+            log.info(f"{position_label} tools offered={[getattr(t, 'tool_name', '?') for t in tick_tools.tools]} called={tick_tools.called}")
+            log.info(f"{position_label} raw LLM response: {response_text}")
 
-                def on_recovered(raw: str) -> None:
-                    # The model wrote Python-flavoured JSON (usually True/False/None).
-                    # Recovered rather than dropped; logged so the rate is visible.
-                    log.warn(f"{position_label} recovered malformed JSON from the model: {raw[:200]}")
+            def on_recovered(raw: str) -> None:
+                # The model wrote Python-flavoured JSON (usually True/False/None).
+                # Recovered rather than dropped; logged so the rate is visible.
+                log.warn(f"{position_label} recovered malformed JSON from the model: {raw[:200]}")
 
-                commands = parse_commands(response_text, team_id, effective_pid, on_recovered)
-                if commands:
-                    commands = _limit_to_one_command(commands, log, position_label, "JSON response")
-                    commands = enforce_position(commands, position_label, log)
-                if commands:
-                    commands = adjust_commands(commands, game_state, team_id, effective_pid, position_label, log)
-                    commands = _shot_gate(commands, game_state, team_id, effective_pid, mcp_client, log, position_label, shot_result)
-                    log.info(f"{position_label} returned: {json.dumps(commands)}")
-                else:
-                    log.warn(f"LLM parse failed or out of range, using fallback. Response: {response_text[:200]}")
-                    commands = fallback_fn(game_state, team_id, effective_pid)
-                    commands = adjust_commands(commands, game_state, team_id, effective_pid, position_label, log)
-                    commands = _shot_gate(commands, game_state, team_id, effective_pid, mcp_client, log, position_label, shot_result)
-                    log.info(f"Fallback returned {len(commands)} commands")
-                t_end = time.monotonic()
-                log.info(
-                    f"{position_label} timing ms: model+tools={(t_model - t_start) * 1000:.0f} "
-                    f"total={(t_end - t_start) * 1000:.0f}"
-                )
+            commands = parse_commands(response_text, team_id, effective_pid, on_recovered)
+            if commands:
+                commands = _limit_to_one_command(commands, log, position_label, "JSON response")
+                commands = enforce_position(commands, position_label, log)
+            if commands:
+                commands = adjust_commands(commands, game_state, team_id, effective_pid, position_label, log)
+                commands = _shot_gate(commands, game_state, team_id, effective_pid, mcp_client, log, position_label, shot_result)
+                log.info(f"{position_label} returned: {json.dumps(commands)}")
+            else:
+                log.warn(f"LLM parse failed or out of range, using fallback. Response: {response_text[:200]}")
+                commands = fallback_fn(game_state, team_id, effective_pid)
+                commands = adjust_commands(commands, game_state, team_id, effective_pid, position_label, log)
+                commands = _shot_gate(commands, game_state, team_id, effective_pid, mcp_client, log, position_label, shot_result)
+                log.info(f"Fallback returned {len(commands)} commands")
+            t_end = time.monotonic()
+            log.info(
+                f"{position_label} timing ms: model+tools={(t_model - t_start) * 1000:.0f} "
+                f"total={(t_end - t_start) * 1000:.0f}"
+            )
             yield json.dumps(commands)
 
         except Exception as e:

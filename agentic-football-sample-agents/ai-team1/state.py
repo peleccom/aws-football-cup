@@ -122,7 +122,6 @@ def summarize_state(
         f"Team: {team_id} ({'HOME' if team_id == 0 else 'AWAY'}) | PlayMode: {play_mode}",
         f"Ball: ({ball_pos.get('x',0):.1f}, {ball_pos.get('y',0):.1f}) held by {ball_status}",
         f"Pitch: x={min_x:.1f}..{max_x:.1f}, y={min_y:.1f}..{max_y:.1f} | Your goal at x={my_goal_x:.1f} | Opponent goal at x={opp_goal_x:.1f} | Attack {attack_dir}",
-        "",
     ]
 
     if me:
@@ -136,12 +135,10 @@ def summarize_state(
             else ""
         )
         lines.append(
-            f">>> YOUR PLAYER ({position_label}, id={my_player_id}): "
+            f"YOU ({position_label}, id={my_player_id}): "
             f"pos=({pos.get('x',0):.1f},{pos.get('y',0):.1f}) "
             f"stam={stam:.2f} distBall={dist_ball:.1f}{extra} hasBall={has_ball}"
         )
-    lines.append("")
-
     lines.append("Teammates:")
     for p in my_team:
         if _player_idx(p) == my_player_id:
@@ -154,15 +151,11 @@ def summarize_state(
             extra = f" distOppGoal={abs(pos.get('x', 0) - opp_goal_x):.1f}"
         lines.append(f"  {role}(id={pid}): ({pos.get('x',0):.1f},{pos.get('y',0):.1f}){extra}")
 
-    lines.append("")
-
-    opp_header = "Opponents (defenders to watch):" if position_label in ("FWD1", "FWD2") else "Opponents:"
-    lines.append(opp_header)
+    lines.append("Opponents:")
     for p in opponents:
         pos = p.get("position", {})
         pid = _player_idx(p)
-        d_goal = abs(pos.get("x", 0) - my_goal_x)
         d_me = dist(pos, me.get("position", {})) if me else 0
-        lines.append(f"  P{pid}: ({pos.get('x',0):.1f},{pos.get('y',0):.1f}) distToMyGoal={d_goal:.1f} distToMe={d_me:.1f}")
+        lines.append(f"  P{pid}: ({pos.get('x',0):.1f},{pos.get('y',0):.1f}) distToMe={d_me:.1f}")
 
     return "\n".join(lines)

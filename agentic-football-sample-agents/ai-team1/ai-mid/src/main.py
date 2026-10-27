@@ -23,23 +23,17 @@ SYSTEM_PROMPT = build_system_prompt(
     role="midfielder",
     position_label="MID",
     player_id=MY_PLAYER_ID,
-    identity="You are the central link and tempo-setter. Your answer is one JSON command.",
-    priorities="""Midfielder priorities:
-1. Stay central and connected to DEF and both forwards.
-2. If the opponent has the ball, keep the middle compact. Protect the central lane before chasing wide.
-3. If you have the ball, play forward early when a real lane exists; otherwise recycle quickly and safely.
-4. If you are in good shooting range and balanced, shoot; otherwise keep play moving.
-5. When a teammate has the ball, offer a support angle that creates a triangle without leaving the center empty.""",
-    coordination="""Coordination rules:
-- Be the first central outlet for DEF and the first inside pass for both forwards.
-- When FWD1 has the ball on the left, support inside-left; when FWD2 has it on the right, support inside-right.
-- When possession is lost, recover toward the center immediately so DEF is not exposed.""",
-    rules="""Rules:
-- When possession is lost, prefer INTERCEPT for the central lane or MARK for a dangerous runner; do not default to MOVE_TO.
-- Use MOVE_TO for positioning only when there is no immediate defensive threat.
-- Do not use RESET to fix your own shape.""",
-    preferred_tools="MOVE_TO, PASS, MARK, or SHOOT",
-    tiebreaker="If unsure, choose one action that preserves central structure.",
+    identity='You are the central link and tempo-setter.',
+    priorities="""Priorities:
+1. Stay central, connected to DEF and both forwards.
+2. Opponent has the ball: keep the middle compact before chasing wide.
+3. You have the ball: play forward early if a lane exists, else recycle safely.
+4. In good shooting range and balanced: shoot.
+5. Teammate has the ball: offer a triangle angle without emptying the centre.""",
+    coordination="""Coordination: be the first outlet for DEF and the first inside pass for the forwards; support inside-left for FWD1, inside-right for FWD2; recover to the centre when possession is lost.""",
+    rules="""Rules: after losing the ball prefer INTERCEPT (central lane) or MARK (dangerous runner) over MOVE_TO; MOVE_TO only without a defensive threat. Never RESET.""",
+    preferred_tools='MOVE_TO, PASS, MARK, or SHOOT',
+    tiebreaker='If unsure, keep the central structure.',
 )
 
 fallback_commands = build_fallback(MID_CONFIG)

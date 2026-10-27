@@ -14,7 +14,8 @@ import inspect
 import json
 import logging
 import os
-from strands import Agent
+from botocore.config import Config as BotoConfig
+from strands import Agent, ModelRetryStrategy
 from strands.models import BedrockModel
 from strands.tools.mcp.mcp_client import MCPClient
 from mcp.client.streamable_http import streamablehttp_client
@@ -52,17 +53,32 @@ class SessionScopedAgent:
         self._model_id = model_id
         self._enable_memory = enable_memory
         self._agent = None
+        # One model client for the whole runtime: building it per tick cost ~40 ms.
+        # Short timeouts and no retries: a late answer is useless (the engine
+        # sends state every ~2 s), and the handler falls back to rules instead.
+        self._model = BedrockModel(
+            model_id=model_id,
+            temperature=0,
+            max_tokens=int(os.environ.get("MODEL_MAX_TOKENS", "300")),
+            boto_client_config=BotoConfig(
+                connect_timeout=2,
+                read_timeout=int(os.environ.get("MODEL_READ_TIMEOUT_S", "5")),
+                retries={"max_attempts": 1},
+            ),
+        )
 
     @property
     def messages(self):
         return getattr(self._agent, "messages", [])
 
     def _build_agent(self, session_key: str | None, tools: list | None = None):
-        model = BedrockModel(model_id=self._model_id)
         agent_kwargs = {
-            "model": model,
+            "model": self._model,
             "system_prompt": self._system_prompt,
             "tools": list(tools or []),
+            # Strands retries throttled calls after 4 s, 8 s, ...; a late answer is
+            # useless, so fail fast and let the handler use its rule-based fallback.
+            "retry_strategy": ModelRetryStrategy(max_attempts=1),
         }
         if self._enable_memory:
             memory_id = os.environ.get("MEMORY_TEAM_MEMORY_ID")
