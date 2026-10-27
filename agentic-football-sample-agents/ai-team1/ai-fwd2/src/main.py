@@ -49,7 +49,7 @@ agent, mcp_client = create_memory_gateway_agent_simple(
     SYSTEM_PROMPT,
     MY_PLAYER_ID,
     POSITION_LABEL,
-    model_id="us.amazon.nova-2-lite-v1:0",
+    model_id="us.amazon.nova-micro-v1:0",
 )
 create_memory_gateway_invoke_handler(
     app, agent, mcp_client, MY_PLAYER_ID, POSITION_LABEL, fallback_commands,
