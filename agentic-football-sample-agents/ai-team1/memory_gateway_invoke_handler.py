@@ -16,7 +16,7 @@ import os
 import threading
 import time
 from concurrent.futures import TimeoutError as FutureTimeout
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Callable
 from strands import Agent, tool
 from strands.tools.mcp.mcp_client import MCPClient
@@ -298,7 +298,10 @@ def direct_defensive_assignment(game_state: dict, team_id: int, player_id: int) 
         near_ball = max(HALF_X * (10.0 / 55.0), 0.8)
         support_ball = max(HALF_X * (20.0 / 55.0), 1.5)
         ball_bonus = 0.3 if ball_distance < near_ball else (0.15 if ball_distance < support_ball else 0.0)
-        has_ball = str(opponent_id) in str(ball.get("possessionAgentId", ""))
+        # agentId_N exists once per team, so a bare id match also flags the opponent
+        # sharing our holder's index; require the holder to be on the opponent team.
+        has_ball = str(ball.get("possessionAgentId", "")) == str(opponent.get("agentId", "")) and \
+            _ball_owner_near(game_state, team_id) == "them"
         score = round(goal_threat + ball_bonus + (0.4 if has_ball else 0.0), 2)
         threats.append({"player_id": opponent_id, "threat_score": score,
                         "distance_to_me": round(me_distance, 1), "has_ball": has_ball,
@@ -1218,10 +1221,30 @@ def create_memory_gateway_invoke_handler(
 
     @app.entrypoint
     async def invoke(payload, context):
-        # Parsed once, outside the try, so the error handler can reuse it
+        # Single structured log per tick: input, result sent back, and event times.
+        received_at = datetime.now(timezone.utc)
+        t_received = time.monotonic()
+        # Parsed once so the handler (and its error path) can reuse it
         # rather than re-parsing and raising a second exception.
         prompt_data = parse_prompt(payload)
-        log.info(f"{position_label} input payload: {json.dumps(prompt_data, default=str)}")
+        async for result in _handle(payload, context, prompt_data):
+            sent_at = datetime.now(timezone.utc)
+            try:
+                result_logged = json.loads(result)
+            except (TypeError, ValueError):
+                result_logged = result
+            log.info(
+                f"{position_label} tick io: " + json.dumps({
+                    "received_at": received_at.isoformat(timespec="milliseconds"),
+                    "sent_at": sent_at.isoformat(timespec="milliseconds"),
+                    "elapsed_ms": round((time.monotonic() - t_received) * 1000),
+                    "input": prompt_data,
+                    "result": result_logged,
+                }, default=str)
+            )
+            yield result
+
+    async def _handle(payload, context, prompt_data):
         team_id = team_id_from(prompt_data, log, position_label)
         try:
             game_state = prompt_data.get("gameState", {})

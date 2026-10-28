@@ -58,8 +58,9 @@ class SessionScopedAgent:
         # sends state every ~2 s), and the handler falls back to rules instead.
         self._model = BedrockModel(
             model_id=model_id,
-            temperature=0,
+            temperature=0.2,
             max_tokens=int(os.environ.get("MODEL_MAX_TOKENS", "300")),
+            streaming=False,
             boto_client_config=BotoConfig(
                 connect_timeout=2,
                 read_timeout=int(os.environ.get("MODEL_READ_TIMEOUT_S", "5")),
