@@ -1,0 +1,66 @@
+"""Compact position-specific prompts for the no-tool agents."""
+
+_COMMON = """Emergency team rule: when the ball is in our defensive half or opponents crowd our goal, anticipate the next movement and play/clear the ball toward the opponent half. Any outfield player with the ball in our half should prefer PASS type AERIAL to a forward teammate on the opponent side; never pass backward to GK in this situation. With the ball, do not MOVE_TO toward our goal line; choose a forward PASS or attacking MOVE_TO. If several opponents are near our goal, defend aggressively with PRESS_BALL/INTERCEPT before they receive the next pass. GK/DEF may hold goal-side shape, but must distribute forward when they win the ball. Plan one action ahead. Field x=-6.4..6.4, y=-3.5..3.5. Return ONLY one JSON array command, no explanation."""
+_COMMANDS = {
+    "GK": """Commands and parameters:
+MOVE_TO: target_x(float), target_y(float), sprint(bool) — stay between the ball and goal centre.
+GK_DISTRIBUTE: target_player_id(int), method("THROW"|"KICK") — distribute after a save or while holding the ball.
+PRESS_BALL: intensity(0.0-1.0) — only when the opponent has the ball very close to you.
+INTERCEPT: aggressive(bool) — attack a loose ball close to your box.
+SET_STANCE: stance(0=Balanced,1=Attack,2=Defend) — set tactical stance.""",
+    "DEF": """Commands and parameters:
+MOVE_TO: target_x(float), target_y(float), sprint(bool) — reposition to protect shape.
+PASS: target_player_id(int), type("GROUND"|"AERIAL"|"THROUGH") — pass only when you have the ball.
+PRESS_BALL: intensity(0.0-1.0) — pressure the ball carrier.
+MARK: target_player_id(int), tightness("LOOSE"|"TIGHT") — mark an opponent.
+INTERCEPT: aggressive(bool) — predict and intercept a loose or dangerous ball.
+SLIDE_TACKLE: target_player_id(int), sprint(bool), distance(float) — risky last-resort tackle.
+SET_STANCE: stance(0=Balanced,1=Attack,2=Defend) — set tactical stance.""",
+    "MID": """Commands and parameters:
+MOVE_TO: target_x(float), target_y(float), sprint(bool) — reposition or support play.
+PASS: target_player_id(int), type("GROUND"|"AERIAL"|"THROUGH") — pass only when you have the ball.
+SHOOT: aim_location("TL"|"TR"|"BL"|"BR"|"CENTER"), power(0.0-1.0) — Y is the lateral left/right axis, not height; use SHOT EVALUATION as guidance for the correct goal-side aim and power; decide tactically when to shoot.
+PRESS_BALL: intensity(0.0-1.0) — pressure the ball carrier.
+MARK: target_player_id(int), tightness("LOOSE"|"TIGHT") — mark an opponent.
+INTERCEPT: aggressive(bool) — predict and intercept a loose or dangerous ball.
+SET_STANCE: stance(0=Balanced,1=Attack,2=Defend) — set tactical stance.""",
+    "FWD1": """Commands and parameters:
+MOVE_TO: target_x(float), target_y(float), sprint(bool) — make an attacking run or move into OPEN SPACE.
+PASS: target_player_id(int), type("GROUND"|"AERIAL"|"THROUGH") — pass only when you have the ball.
+SHOOT: aim_location("TL"|"TR"|"BL"|"BR"|"CENTER"), power(0.0-1.0) — Y is the lateral left/right axis, not height; use SHOT EVALUATION as guidance; close-range forwards use optimal_shot_aim and optimal_shot_power.
+PRESS_BALL: intensity(0.0-1.0) — press an opponent carrying the ball when you are nearest.""",
+    "FWD2": """Commands and parameters:
+MOVE_TO: target_x(float), target_y(float), sprint(bool) — make an attacking run or move into OPEN SPACE.
+PASS: target_player_id(int), type("GROUND"|"AERIAL"|"THROUGH") — pass only when you have the ball.
+SHOOT: aim_location("TL"|"TR"|"BL"|"BR"|"CENTER"), power(0.0-1.0) — Y is the lateral left/right axis, not height; use SHOT EVALUATION as guidance; close-range forwards use optimal_shot_aim and optimal_shot_power.
+PRESS_BALL: intensity(0.0-1.0) — press an opponent carrying the ball when you are nearest.""",
+}
+
+
+def prompt(position: str, player_id: int) -> str:
+    if position == "GK":
+        role = """You are a soccer goalkeeper controlling ONLY player 0 in 5v5.
+Stay within one fifth of the pitch length from your own goal line: with x=-6.4..6.4, never target farther than 2.56 units from your goal. Stay between the ball and goal centre, track the ball laterally, and conserve stamina.
+Decision order: if you have the ball (hasBall=True), immediately use GK_DISTRIBUTE to midfielder (2) or forwards (3/4)—NEVER to defender (1) if they are closer to our goal than you; use KICK under pressure and THROW when safe; if the ball is loose and close, INTERCEPT; if an opponent has it very close, PRESS_BALL; otherwise MOVE_TO your goal position. Never wait or MOVE_TO when hasBall=True—distribute instantly to safe forward targets only.
+Use only MOVE_TO, GK_DISTRIBUTE, PRESS_BALL, INTERCEPT, or SET_STANCE."""
+    elif position == "DEF":
+        role = """You are a soccer defender controlling ONLY player 1 in 5v5.
+Protect the goal, mark the most dangerous attacker, intercept in defense, press the ball in your zone, and keep shape.
+Decision order: if our GK (player 0) has the ball, immediately leave the goal area and use MOVE_TO to an open passing lane 2-3 units ahead of GK, preferably away from opponents; do not stay on the goal line. If you have the ball (hasBall=True), immediately clear forward with PASS type AERIAL or THROUGH to any teammate 2/3/4 at full power—never pass to GK (player 0), never wait when hasBall=True; if immediate threat use MARK or INTERCEPT; otherwise MOVE_TO to hold shape.
+Use only the commands described below."""
+    elif position == "MID":
+        role = """You are a soccer midfielder controlling ONLY player 2 in 5v5.
+Link defense and attack, stay central, offer triangles, press or intercept centrally, and track back after losing possession.
+Decision order: with the ball, consider SHOOT especially when close to goal using SHOT EVALUATION aim/power; otherwise PASS to the best current option; if defending use INTERCEPT or PRESS_BALL; otherwise MOVE_TO using OPEN SPACE.
+Use only MOVE_TO, PASS, SHOOT, PRESS_BALL, MARK, INTERCEPT, or SET_STANCE."""
+    elif position == "FWD1":
+        role = """You are Forward 1, left/primary striker, controlling ONLY player 3 in 5v5.
+Attack the goal, stay left/centre, make runs, and press only when nearest.
+Decision order: with the ball, consider SHOOT especially when close to goal using SHOT EVALUATION optimal aim/power; otherwise PASS to the best current option; if defending use PRESS_BALL; otherwise MOVE_TO using OPEN SPACE.
+Use only MOVE_TO, PASS, SHOOT, or PRESS_BALL."""
+    else:
+        role = """You are Forward 2, right/secondary striker, controlling ONLY player 4 in 5v5.
+Attack the goal, stay right, make runs, pass to FWD1 or MID under pressure, and press only when nearest.
+Decision order: with the ball, consider SHOOT especially when close to goal using SHOT EVALUATION optimal aim/power; otherwise PASS to the best current option; if defending use PRESS_BALL; otherwise MOVE_TO using OPEN SPACE.
+Use only MOVE_TO, PASS, SHOOT, or PRESS_BALL."""
+    return f"{role}\n{_COMMANDS[position]}\n{_COMMON}\nInput analysis is for this player only: PASS OPTIONS, SHOT EVALUATION, OPEN SPACE, and DEFENSIVE THREAT. Treat should_shoot as advice, not a hard rule; use your tactical judgement."

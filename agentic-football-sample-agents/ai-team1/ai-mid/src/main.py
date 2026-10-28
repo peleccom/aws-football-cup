@@ -14,6 +14,7 @@ from memory_gateway_invoke_handler import create_memory_gateway_invoke_handler
 from fallback import build_fallback, MID_CONFIG
 from shared_prompt import build_system_prompt
 from balanced_prompt import prompt as balanced_prompt
+from optimized_prompt import prompt as optimized_prompt
 
 app = BedrockAgentCoreApp()
 
@@ -39,6 +40,7 @@ SYSTEM_PROMPT = build_system_prompt(
 
 fallback_commands = build_fallback(MID_CONFIG)
 SYSTEM_PROMPT = balanced_prompt("MID", MY_PLAYER_ID)
+SYSTEM_PROMPT = optimized_prompt("MID", MY_PLAYER_ID)
 
 agent = create_agent(SYSTEM_PROMPT, model_id="us.amazon.nova-micro-v1:0")
 create_memory_gateway_invoke_handler(

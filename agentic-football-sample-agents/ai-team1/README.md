@@ -22,20 +22,21 @@ Following the balanced team pattern without gateway/memory postfix:
 The pitch is a **fixed** coordinate system (constant across ticks and matches), so
 agents use hardcoded geometry rather than inferring it from live state each turn:
 
-- `x` ranges from `-55` to `+55`
-- `y` ranges from `-35` to `+35`
+- `x` ranges from `-6.4` to `+6.4` (field length = 12.8 units)
+- `y` ranges from `-3.5` to `+3.5` (field width = 7.0 units)
+- **Goal width** = approximately 2.0 units (from y=-1.0 to y=+1.0)
 
 Goal sides / attack direction are fixed by team:
 
 | Team | Attacks toward | Own goal | Opponent goal |
 |------|----------------|----------|---------------|
-| Team 0 (HOME) | `+x` | `x = -55` | `x = +55` |
-| Team 1 (AWAY) | `-x` | `x = +55` | `x = -55` |
+| Team 0 (HOME) | `+x` | `x = -6.4` | `x = +6.4` |
+| Team 1 (AWAY) | `-x` | `x = +6.4` | `x = -6.4` |
 
 These constants live in `field_geometry.py` (`get_pitch_bounds()` /
 `get_goal_positions(team_id)`) and the gateway `gateway_tools/_field_geometry.py`.
 A correct state summary reads:
-`Pitch: x=-55.0..55.0, y=-35.0..35.0 | Your goal at x=-55.0 | Opponent goal at x=55.0 | Attack +x` (HOME; mirror for AWAY).
+`Pitch: x=-6.4..6.4, y=-3.5..3.5 | Your goal at x=-6.4 | Opponent goal at x=6.4 | Attack +x` (HOME; mirror for AWAY).
 
 ## Tools Available
 

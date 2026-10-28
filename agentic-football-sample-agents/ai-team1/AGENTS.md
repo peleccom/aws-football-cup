@@ -245,14 +245,15 @@ These findings came from AWS CloudWatch log review of deployed `ai-team1` runtim
 
 ### Field Geometry (authoritative constants)
 - The match pitch is a **fixed** coordinate system — it does not change between ticks or matches, so there is no need to infer it from live state:
-  - `x` ranges from `-55` to `+55`
-  - `y` ranges from `-35` to `+35`
+  - `x` ranges from `-6.4` to `+6.4` (field length = 12.8 units)
+  - `y` ranges from `-3.5` to `+3.5` (field width = 7.0 units)
+  - **Goal width** ≈ 2.0 units (from y=-1.0 to y=+1.0)
 - Goal sides / attack direction are fixed by team:
-  - **Team 0 (HOME)** attacks toward `+x` → own goal at `x=-55`, opponent goal at `x=+55`
-  - **Team 1 (AWAY)** attacks toward `-x` → own goal at `x=+55`, opponent goal at `x=-55`
+  - **Team 0 (HOME)** attacks toward `+x` → own goal at `x=-6.4`, opponent goal at `x=+6.4`
+  - **Team 1 (AWAY)** attacks toward `-x` → own goal at `x=+6.4`, opponent goal at `x=-6.4`
 - `ai-team1` keeps local geometry helpers (`field_geometry.py`, local `state.py`, local `fallback.py`, gateway `_field_geometry.py`) so this team owns its geometry without changing shared `lib/`. These helpers now return the constants above directly (`get_pitch_bounds()` / `get_goal_positions(team_id)`) instead of scanning player/ball positions every turn — removing per-tick geometry work from the latency path.
-- Expected state summary text: `Pitch: x=-55.0..55.0, y=-35.0..35.0 | Your goal at x=-55.0 | Opponent goal at x=55.0 | Attack +x` for HOME (mirror for AWAY).
-- Earlier logs suggested a much smaller pitch (`x≈-6.5..+6.5`); that was superseded. The authoritative range is `±55` / `±35`. If live match logs ever show coordinates well outside `±55` / `±35`, re-confirm the constants in `field_geometry.py` before trusting command targets.
+- Expected state summary text: `Pitch: x=-6.4..6.4, y=-3.5..3.5 | Your goal at x=-6.4 | Opponent goal at x=6.4 | Attack +x` for HOME (mirror for AWAY).
+- If live match logs ever show coordinates well outside `±6.4` / `±3.5`, re-confirm the constants in `field_geometry.py` before trusting command targets.
 
 ### Defender Behavior Findings
 - Defender back-passes to GK were confirmed in logs, but this was usually a conservative decision issue, not always a direction bug.
@@ -293,8 +294,8 @@ These findings came from AWS CloudWatch log review of deployed `ai-team1` runtim
 
 ### How To Validate The Next Deployment
 - Check CloudWatch state summaries first.
-- Confirm pitch/goal text matches the fixed geometry: `Pitch: x=-55.0..55.0, y=-35.0..35.0` with HOME goal at `x=-55` / opponent at `x=+55` (mirror for AWAY).
-- Confirm command targets stay within `±55` (x) and `±35` (y).
+- Confirm pitch/goal text matches the fixed geometry: `Pitch: x=-6.4..6.4, y=-3.5..3.5` with HOME goal at `x=-6.4` / opponent at `x=+6.4` (mirror for AWAY).
+- Confirm command targets stay within `±6.4` (x) and `±3.5` (y).
 - Compare command mix against the report, but trust CloudWatch logs over the report.
 - Check whether memory session ids are per-match.
 - Check Bedrock input token counts and model latency before and after any prompt or memory change.

@@ -10,10 +10,10 @@ from state import summarize_state
 from fallback import FallbackConfig, build_last_resort
 
 
-def create_agent(system_prompt: str, model_id: str = "us.amazon.nova-micro-v1:0") -> Agent:
+def create_agent(system_prompt: str, model_id: str = "us.amazon.nova-micro-v1:0", tools=None) -> Agent:
     """Create a Strands Agent with the given system prompt."""
     model = BedrockModel(model_id=model_id)
-    return Agent(model=model, system_prompt=system_prompt)
+    return Agent(model=model, system_prompt=system_prompt, tools=tools)
 
 
 def parse_prompt(payload) -> dict:

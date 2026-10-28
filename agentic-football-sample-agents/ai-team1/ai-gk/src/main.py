@@ -12,6 +12,7 @@ from bedrock_agentcore.runtime import BedrockAgentCoreApp
 from memory_gateway_agent_base import create_memory_gateway_agent_simple
 from memory_gateway_invoke_handler import create_memory_gateway_invoke_handler
 from fallback import build_fallback, GK_CONFIG
+from optimized_prompt import prompt as optimized_prompt
 
 app = BedrockAgentCoreApp()
 
@@ -20,7 +21,7 @@ POSITION_LABEL = "GK"
 # GK uses the local fast policy; do not create or open an MCP Gateway session.
 os.environ["ENABLE_GATEWAY_TOOLS"] = "0"
 
-SYSTEM_PROMPT = "GK player 0. Return one JSON command only."
+SYSTEM_PROMPT = optimized_prompt("GK", MY_PLAYER_ID)
 
 fallback_commands = build_fallback(GK_CONFIG)
 

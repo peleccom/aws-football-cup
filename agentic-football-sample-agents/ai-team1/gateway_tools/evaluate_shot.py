@@ -21,7 +21,7 @@ from _state_utils import player_idx, split_players
 logger = logging.getLogger()
 logger.setLevel(logging.INFO)
 
-GOAL_HALF_WIDTH = 5.0  # approximate half-width of goal
+GOAL_HALF_WIDTH = 0.6  # effective scoring zone, full width 1.2 units
 
 
 def _distance(p1: dict, p2: dict) -> float:
@@ -74,8 +74,7 @@ def evaluate(game_state: dict, team_id: int, player_id: int) -> dict:
     dist_gk_to_goal = _distance(gk_pos, goal)
 
     # Angle factor: wider angle = better chance
-    goal_half_width = max(0.6, half_x * (GOAL_HALF_WIDTH / 55.0))
-    angle_to_goal = math.atan2(goal_half_width, dist_to_goal)
+    angle_to_goal = math.atan2(GOAL_HALF_WIDTH, dist_to_goal)
     angle_factor = min(1.0, angle_to_goal / 0.15)
 
     # Distance factor: closer = better
@@ -83,16 +82,16 @@ def evaluate(game_state: dict, team_id: int, player_id: int) -> dict:
 
     # GK positioning factor: GK off-center = better chance
     gk_offset = abs(gk_pos["y"])
-    gk_factor = min(1.0, gk_offset / max(half_x * (8.0 / 55.0), 0.5)) * 0.3
+    gk_factor = min(1.0, gk_offset / max(0.93, 0.5)) * 0.3  # GK lateral threshold ~0.93 units
 
     # GK distance factor: GK far from goal = better
-    gk_dist_factor = min(1.0, dist_gk_to_goal / max(half_x * (15.0 / 55.0), 1.0)) * 0.2
+    gk_dist_factor = min(1.0, dist_gk_to_goal / max(1.75, 1.0)) * 0.2  # GK distance threshold ~1.75 units
 
     # Blocker penalty
     blocker_penalty = 0.0
     for b in blocker_positions:
         b_dist = _distance(shooter_pos, b)
-        blocker_range = max(half_x * (10.0 / 55.0), 0.8)
+        blocker_range = max(1.16, 0.8)  # Blocker influence range ~1.16 units
         if b_dist < blocker_range:
             blocker_penalty += (blocker_range - b_dist) / blocker_range * 0.15
     blocker_penalty = min(blocker_penalty, 0.4)
@@ -103,16 +102,23 @@ def evaluate(game_state: dict, team_id: int, player_id: int) -> dict:
         )), 2
     )
 
-    # Recommend aim location based on GK position
-    lateral_threshold = max(half_x * (1.0 / 55.0), 0.1)
+    # Recommend aim location based on GK position relative to goal center
+    # Y is the lateral left/right axis. Goal labels are interpreted by the
+    # match engine; use the opposing goalkeeper's lateral position to choose.
+    # Use tighter threshold (0.8) to prefer corner shots over center
+    lateral_threshold = 0.8  # GK must be 0.8+ units off-center to trigger opposite corner
     if gk_pos["y"] > lateral_threshold:
-        aim = "BL" if shooter_pos["y"] > 0 else "BR"
+        # GK on +Y side, aim for -Y corner
+        aim = "BR" if opp_goal_x > 0 else "BL"
     elif gk_pos["y"] < -lateral_threshold:
-        aim = "TL" if shooter_pos["y"] > 0 else "TR"
+        # GK on -Y side, aim for +Y corner
+        aim = "TR" if opp_goal_x > 0 else "TL"
     else:
-        aim = "TR" if shooter_pos["y"] <= 0 else "TL"
+        # GK centered, aim for +Y corner by default
+        aim = "TR" if opp_goal_x > 0 else "TL"
 
-    recommended_power = round(min(1.0, 0.6 + (dist_to_goal / max(half_x * 1.45, 1.0))), 2)
+    # Keep midfield shots controlled; full power is reserved for very long shots.
+    recommended_power = round(min(0.78, max(0.45, 0.45 + dist_to_goal / 25.0)), 2)
 
     return {
         "success_probability": probability,

@@ -14,6 +14,7 @@ from memory_gateway_invoke_handler import create_memory_gateway_invoke_handler
 from fallback import build_fallback, FWD1_CONFIG
 from shared_prompt import build_system_prompt
 from balanced_prompt import prompt as balanced_prompt
+from optimized_prompt import prompt as optimized_prompt
 
 app = BedrockAgentCoreApp()
 
@@ -72,7 +73,7 @@ TACTICAL:
 - RESET: {{}} — clear all overrides for team
 
 ## Field
-- Coordinates: x roughly -55 to +55, y roughly -35 to +35
+- Coordinates: x=-6.4..6.4, y=-3.5..3.5; Y is the lateral left/right axis
 - Team 0 (HOME) defends -x, attacks toward +x
 - Team 1 (AWAY) defends +x, attacks toward -x
 
@@ -115,7 +116,7 @@ TACTICAL:
 - RESET: {{}} — clear all overrides for team
 
 ## Field
-- Coordinates: x roughly -55 to +55, y roughly -35 to +35
+- Coordinates: x=-6.4..6.4, y=-3.5..3.5; Y is the lateral left/right axis
 - Team 0 (HOME) defends -x, attacks toward +x
 - Team 1 (AWAY) defends +x, attacks toward -x
 
@@ -127,6 +128,7 @@ Return ONLY the JSON array, no text before or after."""
 
 
 SYSTEM_PROMPT = balanced_prompt("FWD1", MY_PLAYER_ID)
+SYSTEM_PROMPT = optimized_prompt("FWD1", MY_PLAYER_ID)
 
 agent = create_agent(SYSTEM_PROMPT, model_id="us.amazon.nova-lite-v1:0")
 create_memory_gateway_invoke_handler(

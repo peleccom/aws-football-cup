@@ -13,6 +13,7 @@ from memory_gateway_agent_base import create_agent
 from memory_gateway_invoke_handler import create_memory_gateway_invoke_handler
 from fallback import build_fallback, DEF_CONFIG
 from balanced_prompt import prompt as balanced_prompt
+from optimized_prompt import prompt as optimized_prompt
 
 app = BedrockAgentCoreApp()
 
@@ -52,7 +53,7 @@ TACTICAL:
 - RESET: {{}} — clear all overrides for team
 
 ## Field
-- Coordinates: x roughly -55 to +55, y roughly -35 to +35
+- Coordinates: x=-6.4..6.4, y=-3.5..3.5; Y is the lateral left/right axis
 - Team 0 (HOME) defends -x, attacks toward +x
 - Team 1 (AWAY) defends +x, attacks toward -x
 
@@ -63,6 +64,7 @@ Example: [{{"commandType":"MARK","playerId":{MY_PLAYER_ID},"parameters":{{"targe
 Return ONLY the JSON array, no text before or after."""
 
 SYSTEM_PROMPT = balanced_prompt("DEF", MY_PLAYER_ID)
+SYSTEM_PROMPT = optimized_prompt("DEF", MY_PLAYER_ID)
 
 
 fallback_commands = build_fallback(DEF_CONFIG)
