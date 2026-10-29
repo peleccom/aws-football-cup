@@ -244,6 +244,8 @@ These findings came from AWS CloudWatch log review of deployed `ai-team1` runtim
 - `RESET` / `CLEAR_OVERRIDE` style behavior was previously overrepresented in some bad matches and could destroy team shape.
 
 ### Field Geometry (authoritative constants)
+- **Measured, not documented (3,163 logged match states):** players are clamped at `x = ±6.4` and `y` stays within about `±3.5`, i.e. roughly **12.8 × 7.0 units, about 8.6× smaller than the documented ±55 / ±35 field**. Treat every number copied from the official docs, the sample teams or the Gateway tools (written for ±55) as 8.6× too big until it has been rescaled: `scale = 6.4 / 55 ≈ 0.116`. Examples already rescaled in `memory_gateway_invoke_handler.py`: pressure radius (`5.0 → 1.0`), pass-lane radius (`8 → 0.93`), pass distance penalty (`/120 → /14`). Unscaled constants that remain (e.g. `PRESS_RANGE = 20.0`, Gateway tools in `gateway_tools/`) cover the whole pitch and misfire.
+- On a pitch this small every point is within shooting range, a pass over 5 units is a long one and the goal is only ~2 units wide. This is why the team now **shoots from any position** (see "Shooting policy").
 - The match pitch is a **fixed** coordinate system — it does not change between ticks or matches, so there is no need to infer it from live state:
   - `x` ranges from `-6.4` to `+6.4` (field length = 12.8 units)
   - `y` ranges from `-3.5` to `+3.5` (field width = 7.0 units)
@@ -254,6 +256,12 @@ These findings came from AWS CloudWatch log review of deployed `ai-team1` runtim
 - `ai-team1` keeps local geometry helpers (`field_geometry.py`, local `state.py`, local `fallback.py`, gateway `_field_geometry.py`) so this team owns its geometry without changing shared `lib/`. These helpers now return the constants above directly (`get_pitch_bounds()` / `get_goal_positions(team_id)`) instead of scanning player/ball positions every turn — removing per-tick geometry work from the latency path.
 - Expected state summary text: `Pitch: x=-6.4..6.4, y=-3.5..3.5 | Your goal at x=-6.4 | Opponent goal at x=6.4 | Attack +x` for HOME (mirror for AWAY).
 - If live match logs ever show coordinates well outside `±6.4` / `±3.5`, re-confirm the constants in `field_geometry.py` before trusting command targets.
+
+### Shooting policy (current)
+- Any outfield player (DEF, MID, FWD1, FWD2) holding the ball issues `SHOOT` immediately, from any position (`_shoot_from_anywhere` in `memory_gateway_invoke_handler.py`, switch: `SHOOT_FROM_ANYWHERE`). It overrides the model's MOVE_TO / PASS and runs before the pressure-pass, low-stamina-pass and defender-clearance rules, which now skip a `SHOOT`.
+- Aim goes to the corner away from the opposing goalkeeper; power is `1.0` beyond `LONG_SHOT_DISTANCE = 4.0` units, otherwise the `evaluate_shot` recommended power.
+- DEF has `SHOOT` in `POSITION_COMMANDS` and its prompt. The GK still uses `GK_DISTRIBUTE` (safe teammate, otherwise a long `KICK`).
+- If matches show too many turnovers from long shots, set `SHOOT_FROM_ANYWHERE = False` (restores the earlier "shoot only from a good position, otherwise pass" behaviour).
 
 ### Defender Behavior Findings
 - Defender back-passes to GK were confirmed in logs, but this was usually a conservative decision issue, not always a direction bug.

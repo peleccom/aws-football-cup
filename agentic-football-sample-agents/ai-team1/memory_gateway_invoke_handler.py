@@ -424,7 +424,10 @@ IDLE_MOVE_LIMIT = 2
 PRESS_RANGE = 20.0  # field units; within this range an outfield player presses
 
 FORWARD_IDS = (3, 4)
-SHOOTER_IDS = (2, 3, 4)  # players whose SHOOT goes through the evaluate_shot gate (MID + forwards)
+SHOOTER_IDS = (1, 2, 3, 4)  # every outfield player may SHOOT; SHOOT goes through the evaluate_shot gate
+SHOOT_FROM_ANYWHERE = True  # an outfield player holding the ball always tries to shoot (see _shoot_from_anywhere)
+LONG_SHOT_POWER = 1.0  # shots from farther than LONG_SHOT_DISTANCE use full power
+LONG_SHOT_DISTANCE = 4.0
 # Forwards must stay at least this far into the opponent half (field units from
 # the centre line). Direction comes from the side: HOME (team 0) attacks +x,
 # AWAY (team 1) attacks -x.
@@ -615,6 +618,8 @@ def _gk_distribution_plan(game_state: dict, team_id: int, requested_target=None)
 def _low_stamina_must_pass(cmd: dict, game_state: dict, team_id: int, player_id: int,
                            position_label: str, log) -> None:
     """Prevent a tired ball carrier from dribbling while an opponent closes."""
+    if SHOOT_FROM_ANYWHERE and cmd.get("commandType") == "SHOOT":
+        return
     if player_id == 0 or cmd.get("commandType") == "PASS" or not _holds_ball(game_state, team_id, player_id):
         return
     player = next((p for p in game_state.get("players", []) or []
@@ -649,6 +654,8 @@ def _pressed_forward_must_pass(cmd: dict, game_state: dict, team_id: int, player
     Never overrides a shot that is worth taking: not from a good scoring position,
     and not when the shot is at least as likely to succeed as the best pass.
     """
+    if SHOOT_FROM_ANYWHERE and cmd.get("commandType") == "SHOOT":
+        return
     if player_id not in FORWARD_IDS or cmd.get("commandType") == "PASS":
         return
     if not _holds_ball(game_state, team_id, player_id) or not _under_pressure(game_state, team_id, player_id):
@@ -681,6 +688,8 @@ def _defender_clear_forward(cmd: dict, game_state: dict, team_id: int, player_id
     one if any has success_probability >= 0.5, else a long AERIAL to the outlet most
     likely to be picked up (distance weighted by 1 - interception risk).
     """
+    if SHOOT_FROM_ANYWHERE and cmd.get("commandType") == "SHOOT":
+        return
     if position_label.upper() != "DEF" or not _holds_ball(game_state, team_id, player_id):
         return
     players = game_state.get("players", []) or []
@@ -714,6 +723,36 @@ def _defender_clear_forward(cmd: dict, game_state: dict, team_id: int, player_id
              f"(p={chosen['success_probability']:.2f})")
     cmd["commandType"] = "PASS"
     cmd["parameters"] = {"target_player_id": chosen["player_id"], "type": pass_type}
+    cmd["duration"] = 0
+
+
+def _shoot_from_anywhere(cmd: dict, game_state: dict, team_id: int, player_id: int,
+                         position_label: str, log) -> None:
+    """Any outfield player holding the ball shoots at goal, from any position.
+
+    Replaces whatever the model chose (MOVE_TO, PASS, ...). The aim goes to the corner
+    away from the opposing goalkeeper; shots from farther than LONG_SHOT_DISTANCE use
+    full power so a long shot actually reaches the goal. The pitch is only
+    12.8 x 7.0 units, so even a shot from our own half is in range.
+    """
+    if not SHOOT_FROM_ANYWHERE or player_id not in SHOOTER_IDS:
+        return
+    if not _holds_ball(game_state, team_id, player_id):
+        return
+    evaluation = direct_evaluate_shot(game_state, team_id, player_id)
+    if "error" in evaluation:
+        return
+    distance = float(evaluation.get("distance_to_goal", 0.0))
+    power = LONG_SHOT_POWER if distance > LONG_SHOT_DISTANCE else float(evaluation.get("recommended_power", 0.7))
+    shooter = _player_by_index(game_state.get("players", []) or [], team_id, player_id, True) or {}
+    shooter_y = float((shooter.get("position") or {}).get("y", 0.0))
+    goalkeeper = _player_by_index(game_state.get("players", []) or [], team_id, 0, False)
+    gk_y = float((goalkeeper.get("position") or {}).get("y", 0.0)) if goalkeeper else None
+    if cmd.get("commandType") != "SHOOT":
+        log.info(f"{position_label} holds ball, {cmd.get('commandType')} -> SHOOT "
+                 f"(dist={distance:.1f} p={evaluation.get('success_probability')} power={power:.2f})")
+    cmd["commandType"] = "SHOOT"
+    cmd["parameters"] = {"aim_location": _aim_for_open_goal(shooter_y, gk_y), "power": power}
     cmd["duration"] = 0
 
 
@@ -798,6 +837,7 @@ def adjust_commands(commands: list[dict], game_state: dict, team_id: int, player
     for cmd in commands:
         ctype = cmd.get("commandType")
         params = cmd.setdefault("parameters", {})
+        _shoot_from_anywhere(cmd, game_state, team_id, player_id, position_label, log)
         _forward_good_position_shoot(cmd, game_state, team_id, player_id, position_label, log)
         ctype = cmd.get("commandType")
         params = cmd.setdefault("parameters", {})

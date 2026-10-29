@@ -1,6 +1,6 @@
 """Compact position-specific prompts for the no-tool agents."""
 
-_COMMON = """Emergency team rule: when the ball is in our defensive half or opponents crowd our goal, anticipate the next movement and play/clear the ball toward the opponent half. Any outfield player with the ball in our half should prefer PASS type AERIAL to a forward teammate on the opponent side; never pass backward to GK in this situation. With the ball, do not MOVE_TO toward our goal line; choose a forward PASS or attacking MOVE_TO. If several opponents are near our goal, defend aggressively with PRESS_BALL/INTERCEPT before they receive the next pass. GK/DEF may hold goal-side shape, but must distribute forward when they win the ball. Plan one action ahead. Field x=-6.4..6.4, y=-3.5..3.5.
+_COMMON = """Emergency team rule: when the ball is in our defensive half or opponents crowd our goal, anticipate the next movement and play/clear the ball toward the opponent half. Any outfield player with the ball in our half should prefer PASS type AERIAL to a forward teammate on the opponent side; never pass backward to GK in this situation. With the ball, do not MOVE_TO toward our goal line; choose a forward PASS or attacking MOVE_TO. If several opponents are near our goal, defend aggressively with PRESS_BALL/INTERCEPT before they receive the next pass. GK/DEF may hold goal-side shape, but must distribute forward when they win the ball. Plan one action ahead. REAL FIELD SIZE (measured over 3,163 logged match states): players are clamped at x=±6.4 and y stays within about ±3.5, i.e. 12.8 x 7.0 units, roughly 8.6x smaller than the documented ±55 / ±35. Every distance is small: 1 unit is a short pass, 5 units is a long one, any point on the pitch is within shooting range, and a goal is only about 2 units wide. Judge all distances, radii and coordinates on this scale and never use ±55 numbers.
 OUTPUT FORMAT: return ONLY a JSON array holding exactly ONE object, no explanation: [{"commandType":"<COMMAND>","parameters":{<parameters listed above, by exact name>},"duration":0}]. Never output bare values such as ["PRESS_BALL", 1.0]; every command is an object with commandType, parameters and duration."""
 _COMMANDS = {
     "GK": """Commands and parameters:
@@ -12,6 +12,7 @@ SET_STANCE: stance(0=Balanced,1=Attack,2=Defend) — set tactical stance.""",
     "DEF": """Commands and parameters:
 MOVE_TO: target_x(float), target_y(float), sprint(bool) — reposition to protect shape.
 PASS: target_player_id(int), type("GROUND"|"AERIAL"|"THROUGH") — pass only when you have the ball.
+SHOOT: aim_location("TL"|"TR"|"BL"|"BR"|"CENTER"), power(0.0-1.0) — Y is the lateral left/right axis, not height; away from the opposing goalkeeper; use full power from far.
 PRESS_BALL: intensity(0.0-1.0) — pressure the ball carrier.
 MARK: target_player_id(int), tightness("LOOSE"|"TIGHT") — mark an opponent.
 INTERCEPT: aggressive(bool) — predict and intercept a loose or dangerous ball.
@@ -51,21 +52,21 @@ Use only MOVE_TO, GK_DISTRIBUTE, PRESS_BALL, INTERCEPT, or SET_STANCE."""
     elif position == "DEF":
         role = """You are a soccer defender controlling ONLY player 1 in 5v5.
 Protect the goal, mark the most dangerous attacker, intercept in defense, press the ball in your zone, and keep shape.
-Decision order: if our GK (player 0) has the ball, immediately leave the goal area and use MOVE_TO to an open passing lane 2-3 units ahead of GK, preferably away from opponents; do not stay on the goal line. If you have the ball (hasBall=True), immediately PASS forward (you cannot shoot) to a teammate 2/3/4 who is closer to the opponent goal than you: the safest one per PASS OPTIONS (success_probability >= 0.5), otherwise an AERIAL clearance toward the opponent half to the teammate least likely to be intercepted—never pass to GK (player 0) or to a teammate behind you, never MOVE_TO toward our goal, never wait when hasBall=True; if immediate threat use MARK or INTERCEPT; otherwise MOVE_TO to hold shape.
-Use only the commands described below."""
+Decision order: if our GK (player 0) has the ball, immediately leave the goal area and use MOVE_TO to an open passing lane 2-3 units ahead of GK, preferably away from opponents; do not stay on the goal line. If you have the ball (hasBall=True), immediately SHOOT at the opponent goal from wherever you are (aim at the corner away from the opposing goalkeeper, power 1.0 from far); never pass back to GK (player 0), never MOVE_TO toward our goal, never wait when hasBall=True; if immediate threat use MARK or INTERCEPT; otherwise MOVE_TO to hold shape.
+Use only MOVE_TO, PASS, SHOOT, MARK, INTERCEPT, PRESS_BALL, SLIDE_TACKLE, or SET_STANCE."""
     elif position == "MID":
         role = """You are a soccer midfielder controlling ONLY player 2 in 5v5.
 Link defense and attack, stay central, offer triangles, press or intercept centrally, and track back after losing possession.
-Decision order: with the ball, consider SHOOT especially when close to goal using SHOT EVALUATION aim/power; otherwise PASS to the best current option; if defending use INTERCEPT or PRESS_BALL; otherwise MOVE_TO using OPEN SPACE.
+Decision order: with the ball (hasBall=True), SHOOT at goal immediately from ANY position, near or far — aim at the corner away from the opposing goalkeeper (SHOT EVALUATION aim), power 1.0 from far; never hold, dribble or pass instead; if defending use INTERCEPT or PRESS_BALL; otherwise MOVE_TO using OPEN SPACE.
 Use only MOVE_TO, PASS, SHOOT, PRESS_BALL, MARK, INTERCEPT, or SET_STANCE."""
     elif position == "FWD1":
         role = """You are Forward 1, left/primary striker, controlling ONLY player 3 in 5v5.
 Attack the goal, stay left/centre, make runs, and press only when nearest.
-Decision order: with the ball, consider SHOOT especially when close to goal using SHOT EVALUATION optimal aim/power; otherwise PASS to the best current option; if defending use PRESS_BALL; otherwise MOVE_TO using OPEN SPACE.
+Decision order: with the ball (hasBall=True), SHOOT at goal immediately from ANY position, near or far — aim at the corner away from the opposing goalkeeper (SHOT EVALUATION aim), power 1.0 from far; never hold, dribble or pass instead; if defending use PRESS_BALL; otherwise MOVE_TO using OPEN SPACE.
 Use only MOVE_TO, PASS, SHOOT, or PRESS_BALL."""
     else:
         role = """You are Forward 2, right/secondary striker, controlling ONLY player 4 in 5v5.
 Attack the goal, stay right, make runs, pass to FWD1 or MID under pressure, and press only when nearest.
-Decision order: with the ball, consider SHOOT especially when close to goal using SHOT EVALUATION optimal aim/power; otherwise PASS to the best current option; if defending use PRESS_BALL; otherwise MOVE_TO using OPEN SPACE.
+Decision order: with the ball (hasBall=True), SHOOT at goal immediately from ANY position, near or far — aim at the corner away from the opposing goalkeeper (SHOT EVALUATION aim), power 1.0 from far; never hold, dribble or pass instead; if defending use PRESS_BALL; otherwise MOVE_TO using OPEN SPACE.
 Use only MOVE_TO, PASS, SHOOT, or PRESS_BALL."""
     return f"{role}\n{_COMMANDS[position]}\n{_COMMON}\nInput analysis is for this player only: PASS OPTIONS, SHOT EVALUATION, OPEN SPACE, and DEFENSIVE THREAT. Treat should_shoot as advice, not a hard rule; use your tactical judgement."
