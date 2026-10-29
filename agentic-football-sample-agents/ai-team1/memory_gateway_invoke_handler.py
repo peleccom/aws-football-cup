@@ -323,7 +323,8 @@ def direct_defensive_assignment(game_state: dict, team_id: int, player_id: int) 
 
 # Lateral distance (field units) inside which the goalkeeper counts as central.
 GK_CENTRAL_Y = 1.0
-GK_MAX_DEPTH = HALF_X * 0.4  # one fifth of the full pitch length from the goal line
+GK_ZONE_RADIUS = 2.0  # the keeper never goes farther than this from the centre of its own goal line
+GK_MAX_DEPTH = GK_ZONE_RADIUS
 GK_TRACK_Y = 0.3     # goalkeeper y = ball y * this (arc between ball and goal), clamped to GK_MAX_Y
 GK_MAX_Y = 1.0
 GK_CATCH_FRACTION = 0.11  # of the pitch half-length: ball this close to the keeper (and not ours) -> PRESS_BALL / INTERCEPT
@@ -503,6 +504,25 @@ def _defender_support_position(game_state: dict, team_id: int) -> dict:
     return {"target_x": round(target_x, 1), "target_y": round(max(_MIN_Y + 0.5, min(_MAX_Y - 0.5, best_y)), 1), "sprint": False}
 
 
+def _clamp_to_gk_zone(x: float, y: float, my_goal_x: float) -> tuple[float, float]:
+    """Pull (x, y) inside the keeper zone: a circle of GK_ZONE_RADIUS around the goal-line centre,
+    on the pitch side of the goal line."""
+    sign = 1.0 if my_goal_x < 0 else -1.0  # direction from our goal into the pitch
+    dx = max(0.0, (x - my_goal_x) * sign)
+    dy = y
+    d = math.hypot(dx, dy)
+    if d > GK_ZONE_RADIUS:
+        dx, dy = dx * GK_ZONE_RADIUS / d, dy * GK_ZONE_RADIUS / d
+    return my_goal_x + sign * dx, dy
+
+
+def _ball_in_gk_zone(game_state: dict, team_id: int) -> bool:
+    my_goal_x, _ = get_goal_positions(game_state, team_id)
+    bp = (game_state.get("ball") or {}).get("position") or {}
+    cx, cy = _clamp_to_gk_zone(float(bp.get("x", 0.0)), float(bp.get("y", 0.0)), my_goal_x)
+    return math.hypot(cx - float(bp.get("x", 0.0)), cy - float(bp.get("y", 0.0))) < 0.05
+
+
 def _gk_intercept_if_needed(game_state: dict, team_id: int, player_id: int, log) -> dict | None:
     """Deterministic GK interception: if ball is free, moving toward goal, and within 15 units, return INTERCEPT immediately."""
     if player_id != 0:
@@ -520,8 +540,8 @@ def _gk_intercept_if_needed(game_state: dict, team_id: int, player_id: int, log)
     gk_pos = gk.get("position") or {"x": my_goal_x, "y": 0}
     ball_to_gk = math.hypot(float(ball_pos.get("x", 0)) - float(gk_pos.get("x", 0)),
                              float(ball_pos.get("y", 0)) - float(gk_pos.get("y", 0)))
-    if ball_to_gk > 15.0:
-        return None
+    if ball_to_gk > 15.0 or not _ball_in_gk_zone(game_state, team_id):
+        return None  # never leave the goal zone to chase a ball
     ball_vx = float(ball_vel.get("x", 0))
     toward_goal = (ball_vx * (float(ball_pos.get("x", 0)) - my_goal_x)) < 0
     if not toward_goal:
@@ -905,7 +925,7 @@ def adjust_commands(commands: list[dict], game_state: dict, team_id: int, player
             dist = _dist_to_ball(game_state, team_id, 0)
             poss = _ball_owner_near(game_state, team_id)
             catch_range = max(GK_CATCH_MIN, GK_CATCH_FRACTION * observed_half_x(game_state))
-            if dist is not None and dist <= catch_range and poss in ("them", "free"):
+            if dist is not None and dist <= catch_range and poss in ("them", "free") and _ball_in_gk_zone(game_state, team_id):
                 if poss == "them":
                     cmd["commandType"] = ctype = "PRESS_BALL"
                     cmd["parameters"] = params = {"intensity": 1.0}
@@ -918,13 +938,10 @@ def adjust_commands(commands: list[dict], game_state: dict, team_id: int, player
             my_goal_x, _ = get_goal_positions(game_state, team_id)
             ball = (game_state.get("ball") or {}).get("position") or {}
             x = float(params.get("target_x", my_goal_x))
-            # Keeper stands within GK_MAX_DEPTH of its own goal line, on the arc towards
-            # the ball. The model's target is only used for depth (sweeping a little).
-            if my_goal_x < 0:
-                new_x = min(max(x, my_goal_x), my_goal_x + GK_MAX_DEPTH)
-            else:
-                new_x = max(min(x, my_goal_x), my_goal_x - GK_MAX_DEPTH)
+            # Keeper stays inside the goal zone (GK_ZONE_RADIUS from the goal-line centre), on the arc
+            # towards the ball. The model's target is only used for depth (sweeping a little).
             new_y = max(-GK_MAX_Y, min(GK_MAX_Y, float(ball.get("y", 0.0)) * GK_TRACK_Y))
+            new_x, new_y = _clamp_to_gk_zone(x, new_y, my_goal_x)
             if (new_x, new_y) != (x, params.get("target_y")):
                 log.info(f"{position_label} GK MOVE_TO ({x}, {params.get('target_y')}) -> ({new_x:.1f}, {new_y:.1f})")
             params["target_x"] = new_x
@@ -941,6 +958,7 @@ def adjust_commands(commands: list[dict], game_state: dict, team_id: int, player
                 and possession in ("free", "them")
                 and ball_dist is not None
                 and ball_dist <= catch_range
+                and _ball_in_gk_zone(game_state, team_id)
             )
             if not emergency_challenge:
                 my_goal_x, _ = get_goal_positions(game_state, team_id)

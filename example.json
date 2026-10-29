@@ -1,0 +1,249 @@
+2026-10-29 22:05:44,547 INFO [bedrock_agentcore.app] [memory_gateway_invoke_handler.py:1370] [trace_id=6ae3c337088ed0c65972b4e603f76e81 span_id=08ea9ef1a606ff4a resource.service.name=t1_ai_fwd2.DEFAULT trace_sampled=True] - FWD2 tick io:
+{
+  "received_at": "2026-10-29T22:05:43.653+00:00",
+  "sent_at": "2026-10-29T22:05:44.547+00:00",
+  "elapsed_ms": 893,
+  "input": {
+    "gameState": {
+      "tick": 8744,
+      "gameTime": 98.57547,
+      "playMode": "OPEN_PLAY",
+      "score": {
+        "home": 1,
+        "away": 0
+      },
+      "ball": {
+        "position": {
+          "x": -4.661081,
+          "y": 0.88216656,
+          "z": -2.417028
+        },
+        "velocity": {
+          "x": -14.364454,
+          "y": 1.0907888,
+          "z": -1.5462966
+        },
+        "isFree": true,
+        "possessionAgentId": null,
+        "rotation": {
+          "x": 350.37146,
+          "y": 269.38794,
+          "z": 351.5821
+        },
+        "angularVelocity": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        }
+      },
+      "players": [
+        {
+          "teamCode": "home",
+          "agentId": "agentId_0",
+          "position": {
+            "x": -0.32033634,
+            "y": -1.5523545
+          },
+          "velocity": {
+            "x": -0.8964711,
+            "y": 0.44310212
+          },
+          "orientation": 296.30197,
+          "stamina": 0,
+          "currentAction": "MOVING",
+          "lastAction": "CoachMoveTo",
+          "speed": 0.99999994,
+          "isSprinting": false
+        },
+        {
+          "teamCode": "home",
+          "agentId": "agentId_1",
+          "position": {
+            "x": -4.570773,
+            "y": -0.25658384
+          },
+          "velocity": {
+            "x": -0.9998452,
+            "y": -0.017595861
+          },
+          "orientation": 268.99176,
+          "stamina": 1,
+          "currentAction": "MOVING",
+          "lastAction": "CoachMark",
+          "speed": 1,
+          "isSprinting": false
+        },
+        {
+          "teamCode": "home",
+          "agentId": "agentId_2",
+          "position": {
+            "x": -4.807081,
+            "y": 0.13999178
+          },
+          "velocity": {
+            "x": -0.9894009,
+            "y": 0.14520913
+          },
+          "orientation": 278.3494,
+          "stamina": 1,
+          "currentAction": "MOVING",
+          "lastAction": "CoachMark",
+          "speed": 0.99999994,
+          "isSprinting": false
+        },
+        {
+          "teamCode": "home",
+          "agentId": "agentId_3",
+          "position": {
+            "x": 0.25548637,
+            "y": -1.8772532
+          },
+          "velocity": {
+            "x": -0.9581313,
+            "y": -0.28632903
+          },
+          "orientation": 253.3617,
+          "stamina": 0.35091582,
+          "currentAction": "MOVING",
+          "lastAction": "StayNearGoal",
+          "speed": 0.99999994,
+          "isSprinting": false
+        },
+        {
+          "teamCode": "home",
+          "agentId": "agentId_4",
+          "position": {
+            "x": 1.3605689,
+            "y": -1.1914485
+          },
+          "velocity": {
+            "x": -0.9087413,
+            "y": -0.41735986
+          },
+          "orientation": 245.332,
+          "stamina": 0.14758463,
+          "currentAction": "MOVING",
+          "lastAction": "StayNearGoal",
+          "speed": 1,
+          "isSprinting": false
+        },
+        {
+          "teamCode": "away",
+          "agentId": "agentId_0",
+          "position": {
+            "x": -5.324893,
+            "y": -0.5313375
+          },
+          "velocity": {
+            "x": -0.99959016,
+            "y": -0.028627722
+          },
+          "orientation": 268.35953,
+          "stamina": 1,
+          "currentAction": "MOVING",
+          "lastAction": "CoachMoveTo",
+          "speed": 1,
+          "isSprinting": false
+        },
+        {
+          "teamCode": "away",
+          "agentId": "agentId_1",
+          "position": {
+            "x": 0.91033643,
+            "y": -0.3278952
+          },
+          "velocity": {
+            "x": -0.37924108,
+            "y": -0.9252979
+          },
+          "orientation": 202.28668,
+          "stamina": 0.8860267,
+          "currentAction": "MOVING",
+          "lastAction": "MoveToTarget",
+          "speed": 1,
+          "isSprinting": false
+        },
+        {
+          "teamCode": "away",
+          "agentId": "agentId_2",
+          "position": {
+            "x": 0.34591097,
+            "y": -0.48839512
+          },
+          "velocity": {
+            "x": -1.3814744,
+            "y": 0.58440423
+          },
+          "orientation": 292.9298,
+          "stamina": 0.1873808,
+          "currentAction": "MOVING",
+          "lastAction": "CoachIntercept",
+          "speed": 1.4999999,
+          "isSprinting": true
+        },
+        {
+          "teamCode": "away",
+          "agentId": "agentId_3",
+          "position": {
+            "x": 6.4,
+            "y": -3.5
+          },
+          "velocity": {
+            "x": 0.9701425,
+            "y": -0.24253564
+          },
+          "orientation": 104.03624,
+          "stamina": 0,
+          "currentAction": "MOVING",
+          "lastAction": "CoachMoveTo",
+          "speed": 1,
+          "isSprinting": false
+        },
+        {
+          "teamCode": "away",
+          "agentId": "agentId_4",
+          "position": {
+            "x": -0.25047475,
+            "y": -1.7199502
+          },
+          "velocity": {
+            "x": -0.20706142,
+            "y": 0.97832793
+          },
+          "orientation": 348.0498,
+          "stamina": 0.27269423,
+          "currentAction": "SHOOTING",
+          "lastAction": "CoverZone",
+          "speed": 1,
+          "isSprinting": false
+        }
+      ],
+      "teamChat": []
+    },
+    "teamId": 0,
+    "myPlayers": [
+      4
+    ],
+    "unlockedCommands": [],
+    "previousCommand": {
+      "commandType": "SHOOT",
+      "parameters": {
+        "aim_location": "TR",
+        "power": 0.58
+      }
+    }
+  },
+  "result": [
+    {
+      "commandType": "MOVE_TO",
+      "parameters": {
+        "target_x": 5.7,
+        "target_y": 2.0,
+        "sprint": true
+      },
+      "duration": 0,
+      "teamId": 0,
+      "playerId": 4
+    }
+  ]
+}
