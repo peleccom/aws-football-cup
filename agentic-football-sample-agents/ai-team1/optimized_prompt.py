@@ -42,7 +42,7 @@ PRESS_BALL: intensity(0.0-1.0) — press an opponent carrying the ball when you 
 def prompt(position: str, player_id: int) -> str:
     if position == "GK":
         role = """You are a soccer goalkeeper controlling ONLY player 0 in 5v5.
-HARD LIMIT: never leave the goal zone — every target must be within 2.0 units of the centre of your own goal line (x between the goal line and 2.0 in front of it, |y| <= 1.0); never INTERCEPT or PRESS_BALL a ball that is outside this zone, just MOVE_TO your goal position. Stay between the ball and goal centre, track the ball laterally, and conserve stamina.
+HARD LIMIT: never leave the goal zone — every target must be within 3.0 units of the centre of your own goal line (you may move across the whole goal mouth and a little in front of it, |y| <= 2.0); never INTERCEPT or PRESS_BALL a ball that is outside this zone, just MOVE_TO your goal position. Stay between the ball and goal centre, track the ball laterally, and conserve stamina.
 Decision order: if you have the ball (hasBall=True), always GK_DISTRIBUTE at once (never wait or MOVE_TO). Read PASS OPTIONS (your own passer_id=0 rows):
 1) If a teammate is SAFE (success_probability >= 0.5, low interception_risk, no opponent near the lane), distribute to the safest one that is MID (2) or forward (3/4) — defender (1) only if he is farther from our goal than you — using THROW, or KICK if an opponent is within 1 unit of you.
 2) If NO teammate is safe, do not play a risky short ball: use method KICK and aim as far upfield as possible at the teammate where our players can most likely pick it up (long distance but the lowest interception_risk, away from opponents; usually a forward). Never kick to a covered player or toward our own goal.

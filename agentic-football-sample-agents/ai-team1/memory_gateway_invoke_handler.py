@@ -323,10 +323,10 @@ def direct_defensive_assignment(game_state: dict, team_id: int, player_id: int) 
 
 # Lateral distance (field units) inside which the goalkeeper counts as central.
 GK_CENTRAL_Y = 1.0
-GK_ZONE_RADIUS = 2.0  # the keeper never goes farther than this from the centre of its own goal line
+GK_ZONE_RADIUS = 3.0  # the keeper never goes farther than this from the centre of its own goal line
 GK_MAX_DEPTH = GK_ZONE_RADIUS
-GK_TRACK_Y = 0.3     # goalkeeper y = ball y * this (arc between ball and goal), clamped to GK_MAX_Y
-GK_MAX_Y = 1.0
+GK_TRACK_Y = 0.5     # goalkeeper y = ball y * this (arc between ball and goal), clamped to GK_MAX_Y
+GK_MAX_Y = 2.0  # lateral limit while tracking the ball; the zone circle still caps the total distance
 GK_CATCH_FRACTION = 0.11  # of the pitch half-length: ball this close to the keeper (and not ours) -> PRESS_BALL / INTERCEPT
 GK_CATCH_MIN = 1.5
 
@@ -940,7 +940,10 @@ def adjust_commands(commands: list[dict], game_state: dict, team_id: int, player
             x = float(params.get("target_x", my_goal_x))
             # Keeper stays inside the goal zone (GK_ZONE_RADIUS from the goal-line centre), on the arc
             # towards the ball. The model's target is only used for depth (sweeping a little).
-            new_y = max(-GK_MAX_Y, min(GK_MAX_Y, float(ball.get("y", 0.0)) * GK_TRACK_Y))
+            # The model's own y is honoured (clamped to GK_MAX_Y); the ball-tracking arc is the default.
+            model_y = params.get("target_y")
+            wanted_y = float(model_y) if isinstance(model_y, (int, float)) else float(ball.get("y", 0.0)) * GK_TRACK_Y
+            new_y = max(-GK_MAX_Y, min(GK_MAX_Y, wanted_y))
             new_x, new_y = _clamp_to_gk_zone(x, new_y, my_goal_x)
             if (new_x, new_y) != (x, params.get("target_y")):
                 log.info(f"{position_label} GK MOVE_TO ({x}, {params.get('target_y')}) -> ({new_x:.1f}, {new_y:.1f})")
@@ -960,7 +963,9 @@ def adjust_commands(commands: list[dict], game_state: dict, team_id: int, player
                 and ball_dist <= catch_range
                 and _ball_in_gk_zone(game_state, team_id)
             )
-            if not emergency_challenge:
+            if not emergency_challenge and ctype != "MOVE_TO":
+                # A MOVE_TO is already clamped into the goal zone above, so the keeper may roam
+                # inside it; anything else (MARK, PASS, stance...) sends it back to its post.
                 my_goal_x, _ = get_goal_positions(game_state, team_id)
                 sign = attack_sign(game_state, team_id)
                 ball_pos = ball.get("position") or {}
