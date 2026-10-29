@@ -73,6 +73,14 @@ def _pass_distance(p1: dict, p2: dict) -> float:
                       float(p1.get("y", 0)) - float(p2.get("y", 0)))
 
 
+# The Gateway tool was written for a +-55 pitch: an opponent within 8 units of the
+# pass lane intercepts, and success falls by distance/120. On the real 6.4 half-length
+# pitch 8 units covers everything, so every pass looked 0.8-0.95 risky. Rescaled.
+_PITCH_SCALE = HALF_X / 55.0
+LANE_RADIUS = 8.0 * _PITCH_SCALE
+DISTANCE_PENALTY = 120.0 * _PITCH_SCALE
+
+
 def _pass_interception_risk(passer: dict, receiver: dict, opponents: list[dict]) -> float:
     """Direct copy of the Gateway pass-lane risk calculation."""
     pass_dist = _pass_distance(passer, receiver)
@@ -87,8 +95,8 @@ def _pass_interception_risk(passer: dict, receiver: dict, opponents: list[dict])
         t = max(0.0, min(1.0, (ox * dx + oy * dy) / (pass_dist ** 2)))
         closest = {"x": passer["x"] + t * dx, "y": passer["y"] + t * dy}
         lane_dist = _pass_distance(opp, closest)
-        if lane_dist < 8:
-            risk = max(risk, 1.0 - lane_dist / 8.0)
+        if lane_dist < LANE_RADIUS:
+            risk = max(risk, 1.0 - lane_dist / LANE_RADIUS)
     return min(risk, 0.95)
 
 
@@ -110,7 +118,7 @@ def direct_pass_options(game_state: dict, team_id: int, passer_id: int) -> list[
         receiver_pos = teammate.get("position") or {"x": 0, "y": 0}
         distance = round(_pass_distance(passer_pos, receiver_pos), 1)
         risk = _pass_interception_risk(passer_pos, receiver_pos, opponent_positions)
-        success = round(max(0.05, 1.0 - risk - distance / 120.0), 2)
+        success = round(max(0.05, 1.0 - risk - distance / DISTANCE_PENALTY), 2)
         options.append({
             "player_id": receiver_id,
             "distance": distance,
@@ -429,7 +437,7 @@ def attack_sign(game_state: dict, team_id: int) -> float:
     return 1.0 if opp_goal_x > 0 else -1.0
 
 
-PRESSURE_RADIUS = 5.0  # field units; an opponent this close counts as pressing
+PRESSURE_RADIUS = 1.0  # field units (pitch half-length 6.4); an outfield opponent this close counts as pressing
 
 
 def _holds_ball(game_state: dict, team_id: int, player_id: int) -> bool:
@@ -449,7 +457,8 @@ def _under_pressure(game_state: dict, team_id: int, player_id: int) -> bool:
         return False
     mp = me.get("position") or {}
     for p in game_state.get("players", []) or []:
-        if _is_home(p) == (team_id == 0):
+        # The opposing goalkeeper never presses; near their goal it is always close.
+        if _is_home(p) == (team_id == 0) or _player_idx_of(p) == 0:
             continue
         op = p.get("position") or {}
         if math.hypot(float(op.get("x", 0)) - float(mp.get("x", 0)), float(op.get("y", 0)) - float(mp.get("y", 0))) <= PRESSURE_RADIUS:
@@ -561,34 +570,46 @@ def _safe_pass_target(game_state: dict, team_id: int, player_id: int):
     return max(candidates)[1] if candidates else _best_pass_target(game_state, team_id, player_id)
 
 
-def _gk_distribution_target(game_state: dict, team_id: int, requested_target=None) -> int:
-    """Choose a GK outlet, never passing to DEF positioned closer to our goal."""
+GK_SAFE_PASS = 0.5  # minimum success_probability for a distribution to count as safe
+
+
+def _gk_distribution_plan(game_state: dict, team_id: int, requested_target=None) -> tuple[int, str]:
+    """Return (target_player_id, method) for a GK holding the ball.
+
+    Outlets are MID/FWD, plus DEF only when it is farther from our goal than the GK.
+    - A safe outlet exists (success_probability >= GK_SAFE_PASS): use the model's
+      choice if it is safe, else the safest one. THROW, or KICK when an opponent presses.
+    - No safe outlet: KICK as far as possible towards the outlet where the ball is
+      most likely to be picked up (distance weighted by 1 - interception risk).
+    """
     players = game_state.get("players", []) or []
     sign = attack_sign(game_state, team_id)
     my_goal_x, _ = get_goal_positions(game_state, team_id)
     gk = next((p for p in players
                if _is_home(p) == (team_id == 0) and _player_idx_of(p) == 0), None)
+
     def goal_distance(player: dict) -> float:
         x = float((player.get("position") or {}).get("x", my_goal_x))
         return (x - my_goal_x) * sign
 
-    candidates = [p for p in players
-                  if _is_home(p) == (team_id == 0) and _player_idx_of(p) in (2, 3, 4)]
+    outlets = {2, 3, 4}
     defender = next((p for p in players
                      if _is_home(p) == (team_id == 0) and _player_idx_of(p) == 1), None)
     # DEF is safe only when it is farther from our goal than GK.
     if defender and gk and goal_distance(defender) > goal_distance(gk):
-        candidates.append(defender)
-    if not candidates:
-        return 2
-    gk_pos = (gk or {}).get("position") or {"x": my_goal_x, "y": 0}
-    return _player_idx_of(max(
-        candidates,
-        key=lambda player: math.hypot(
-            float(((player.get("position") or {}).get("x", 0))) - float(gk_pos.get("x", my_goal_x)),
-            float(((player.get("position") or {}).get("y", 0))) - float(gk_pos.get("y", 0)),
-        ),
-    )) or 2
+        outlets.add(1)
+    options = [o for o in direct_pass_options(game_state, team_id, 0) if o["player_id"] in outlets]
+    if not options:
+        return 2, "KICK"
+
+    safe = [o for o in options if o["success_probability"] >= GK_SAFE_PASS]
+    if safe:
+        chosen = next((o for o in safe if o["player_id"] == requested_target),
+                      max(safe, key=lambda o: o["success_probability"]))
+        method = "KICK" if _under_pressure(game_state, team_id, 0) else "THROW"
+        return chosen["player_id"], method
+    chosen = max(options, key=lambda o: o["distance"] * (1.0 - o["interception_risk"]))
+    return chosen["player_id"], "KICK"
 
 
 def _low_stamina_must_pass(cmd: dict, game_state: dict, team_id: int, player_id: int,
@@ -610,12 +631,37 @@ def _low_stamina_must_pass(cmd: dict, game_state: dict, team_id: int, player_id:
     cmd["duration"] = 0
 
 
+GOOD_SHOT_DISTANCE = 5.0
+GOOD_SHOT_PROBABILITY = 0.45
+
+
+def _good_shot_position(game_state: dict, team_id: int, player_id: int) -> tuple[bool, dict]:
+    """(is a high-quality scoring position, shot evaluation) for a ball-carrying forward."""
+    evaluation = direct_evaluate_shot(game_state, team_id, player_id)
+    distance = float(evaluation.get("distance_to_goal", 999.0))
+    probability = float(evaluation.get("success_probability", 0.0))
+    return distance <= GOOD_SHOT_DISTANCE and probability >= GOOD_SHOT_PROBABILITY, evaluation
+
+
 def _pressed_forward_must_pass(cmd: dict, game_state: dict, team_id: int, player_id: int, position_label: str, log) -> None:
-    """A forward holding the ball under pressure passes instead of moving or shooting."""
+    """A forward holding the ball under pressure passes instead of moving or shooting.
+
+    Never overrides a shot that is worth taking: not from a good scoring position,
+    and not when the shot is at least as likely to succeed as the best pass.
+    """
     if player_id not in FORWARD_IDS or cmd.get("commandType") == "PASS":
         return
     if not _holds_ball(game_state, team_id, player_id) or not _under_pressure(game_state, team_id, player_id):
         return
+    good_shot, evaluation = _good_shot_position(game_state, team_id, player_id)
+    if good_shot:
+        return
+    if cmd.get("commandType") == "SHOOT":
+        shot_p = float(evaluation.get("success_probability", 0.0))
+        best_pass_p = max((o["success_probability"] for o in direct_pass_options(game_state, team_id, player_id)), default=0.0)
+        if shot_p >= best_pass_p:
+            log.info(f"{position_label} pressed but SHOOT kept: shot {shot_p:.2f} >= best pass {best_pass_p:.2f}")
+            return
     target = _best_pass_target(game_state, team_id, player_id)
     if target is None:
         return
@@ -625,16 +671,62 @@ def _pressed_forward_must_pass(cmd: dict, game_state: dict, team_id: int, player
     cmd["duration"] = 0
 
 
+def _defender_clear_forward(cmd: dict, game_state: dict, team_id: int, player_id: int,
+                            position_label: str, log) -> None:
+    """A defender holding the ball sends it upfield instead of retreating or recycling.
+
+    DEF has no SHOOT, so the clearance is a PASS. Anything other than a forward PASS
+    (MOVE_TO towards our goal, MARK, a pass to the GK or to a teammate closer to our
+    own goal than the defender) becomes a PASS to the best MID/FWD outlet: the safest
+    one if any has success_probability >= 0.5, else a long AERIAL to the outlet most
+    likely to be picked up (distance weighted by 1 - interception risk).
+    """
+    if position_label.upper() != "DEF" or not _holds_ball(game_state, team_id, player_id):
+        return
+    players = game_state.get("players", []) or []
+    sign = attack_sign(game_state, team_id)
+    me = _player_by_index(players, team_id, player_id, want_same_team=True) or {}
+    my_x = float((me.get("position") or {}).get("x", 0.0))
+
+    def x_of(idx) -> float | None:
+        mate = _player_by_index(players, team_id, idx, want_same_team=True)
+        return float((mate.get("position") or {}).get("x", 0.0)) if mate else None
+
+    if cmd.get("commandType") == "PASS":
+        target = cmd.get("parameters", {}).get("target_player_id")
+        tx = x_of(target) if target is not None else None
+        if target not in (None, 0) and tx is not None and (tx - my_x) * sign > 0:
+            return  # already a forward pass
+
+    options = [o for o in direct_pass_options(game_state, team_id, player_id)
+               if o["player_id"] in (2, 3, 4) and (x_of(o["player_id"]) is not None)
+               and (x_of(o["player_id"]) - my_x) * sign > 0]
+    if not options:
+        return
+    safe = [o for o in options if o["success_probability"] >= GK_SAFE_PASS]
+    if safe:
+        chosen = max(safe, key=lambda o: (o["success_probability"], (x_of(o["player_id"]) - my_x) * sign))
+        pass_type = chosen["recommended_type"]
+    else:
+        chosen = max(options, key=lambda o: o["distance"] * (1.0 - o["interception_risk"]))
+        pass_type = "AERIAL"
+    log.info(f"{position_label} holds ball, {cmd.get('commandType')} -> forward {pass_type} PASS to {chosen['player_id']} "
+             f"(p={chosen['success_probability']:.2f})")
+    cmd["commandType"] = "PASS"
+    cmd["parameters"] = {"target_player_id": chosen["player_id"], "type": pass_type}
+    cmd["duration"] = 0
+
+
 def _forward_good_position_shoot(cmd: dict, game_state: dict, team_id: int, player_id: int,
                                  position_label: str, log) -> None:
     """Prefer a shot when a forward owns the ball in a high-quality scoring position."""
     if player_id not in FORWARD_IDS or not _holds_ball(game_state, team_id, player_id):
         return
-    evaluation = direct_evaluate_shot(game_state, team_id, player_id)
+    good_shot, evaluation = _good_shot_position(game_state, team_id, player_id)
+    if not good_shot:
+        return
     distance = float(evaluation.get("distance_to_goal", 999.0))
     probability = float(evaluation.get("success_probability", 0.0))
-    if distance > 5.0 or probability < 0.45:
-        return
     shooter = _player_by_index(game_state.get("players", []) or [], team_id, player_id, True) or {}
     shooter_y = float((shooter.get("position") or {}).get("y", 0.0))
     goalkeeper = _player_by_index(game_state.get("players", []) or [], team_id, 0, False)
@@ -716,6 +808,7 @@ def adjust_commands(commands: list[dict], game_state: dict, team_id: int, player
             cmd["commandType"] = ctype = "MOVE_TO"
             cmd["parameters"] = params = support
             cmd["duration"] = 0
+        _defender_clear_forward(cmd, game_state, team_id, player_id, position_label, log)
         _forward_into_attack(cmd, game_state, team_id, player_id, position_label, log)
         _pressed_forward_must_pass(cmd, game_state, team_id, player_id, position_label, log)
         _low_stamina_must_pass(cmd, game_state, team_id, player_id, position_label, log)
@@ -730,11 +823,12 @@ def adjust_commands(commands: list[dict], game_state: dict, team_id: int, player
             params = cmd["parameters"]
         if player_id == 0 and ctype == "GK_DISTRIBUTE":
             requested_target = params.get("target_player_id")
-            safe_target = _gk_distribution_target(game_state, team_id, requested_target)
+            safe_target, method = _gk_distribution_plan(game_state, team_id, requested_target)
             if requested_target != safe_target:
-                log.info(f"GK distribution target {requested_target} -> safe outlet {safe_target}")
+                log.info(f"GK distribution target {requested_target} -> outlet {safe_target}")
+            log.info(f"GK distribution: target={safe_target} method={method}")
             params["target_player_id"] = safe_target
-            params["method"] = "KICK" if _under_pressure(game_state, team_id, 0) else "THROW"
+            params["method"] = method
         if player_id != 0 and ctype == "MOVE_TO" and holder_side in ("them", "free"):
             dist = _dist_to_ball(game_state, team_id, player_id)
             if dist is not None and dist <= PRESS_RANGE:
