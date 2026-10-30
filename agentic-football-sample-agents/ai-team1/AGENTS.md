@@ -260,7 +260,7 @@ These findings came from AWS CloudWatch log review of deployed `ai-team1` runtim
 ### Shooting policy (current)
 - Any outfield player (DEF, MID, FWD1, FWD2) holding the ball issues `SHOOT` immediately, from any position (`_shoot_from_anywhere` in `memory_gateway_invoke_handler.py`, switch: `SHOOT_FROM_ANYWHERE`). It overrides the model's MOVE_TO / PASS and runs before the pressure-pass, low-stamina-pass and defender-clearance rules, which now skip a `SHOOT`.
 - Aim goes to the corner away from the opposing goalkeeper; power is `1.0` beyond `LONG_SHOT_DISTANCE = 4.0` units, otherwise the `evaluate_shot` recommended power.
-- DEF has `SHOOT` in `POSITION_COMMANDS` and its prompt. The GK still uses `GK_DISTRIBUTE` (safe teammate, otherwise a long `KICK`).
+- DEF has `SHOOT` in `POSITION_COMMANDS` and its prompt. The GK uses `GK_DISTRIBUTE` (safe teammate, otherwise a long `KICK`), except under the crowd rule: with the ball and 2+ opponents within 3.0 of the centre of our goal line (`GK_CROWD_COUNT`, `GK_CROWD_RADIUS`) it issues `SHOOT` at full power at the corner away from their keeper (`_gk_shoot_when_crowded`, switch `GK_SHOOT_WHEN_CROWDED`; when off it falls back to a long `KICK` to the farthest outlet). `SHOOT` is in the GK command list for this only; with 0-1 opponents near, a GK `SHOOT` is turned back into `GK_DISTRIBUTE`.
 - If matches show too many turnovers from long shots, set `SHOOT_FROM_ANYWHERE = False` (restores the earlier "shoot only from a good position, otherwise pass" behaviour).
 
 ### Defender Behavior Findings

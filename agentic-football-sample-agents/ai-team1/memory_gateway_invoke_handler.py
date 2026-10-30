@@ -445,13 +445,23 @@ PRESSURE_RADIUS = 1.0  # field units (pitch half-length 6.4); an outfield oppone
 
 
 def _holds_ball(game_state: dict, team_id: int, player_id: int) -> bool:
-    holder_id = (game_state.get("ball", {}) or {}).get("possessionAgentId")
-    if not holder_id:
+    """True when our player `player_id` holds the ball.
+
+    agentId_N exists once per team (both goalkeepers are agentId_0), so the id alone cannot
+    name the holder: of the players carrying that id, the one nearest the ball holds it.
+    """
+    ball = game_state.get("ball", {}) or {}
+    holder_id = ball.get("possessionAgentId")
+    if not holder_id or ball.get("isFree") is True:
         return False
-    for p in game_state.get("players", []) or []:
-        if p.get("agentId") == holder_id and _is_home(p) == (team_id == 0) and _player_idx_of(p) == player_id:
-            return True
-    return False
+    cands = [p for p in game_state.get("players", []) or [] if p.get("agentId") == holder_id]
+    if not cands:
+        return False
+    bp = ball.get("position") or {}
+    bx, by = float(bp.get("x", 0.0)), float(bp.get("y", 0.0))
+    holder = min(cands, key=lambda p: math.hypot(float((p.get("position") or {}).get("x", 0.0)) - bx,
+                                                  float((p.get("position") or {}).get("y", 0.0)) - by))
+    return _is_home(holder) == (team_id == 0) and _player_idx_of(holder) == player_id
 
 
 def _under_pressure(game_state: dict, team_id: int, player_id: int) -> bool:
@@ -472,8 +482,7 @@ def _under_pressure(game_state: dict, team_id: int, player_id: int) -> bool:
 
 def _gk_has_ball(game_state: dict, team_id: int) -> bool:
     """Return whether our goalkeeper currently controls the ball."""
-    ball = game_state.get("ball", {}) or {}
-    return holder_is_me(ball, game_state.get("players", []) or [], team_id, 0)
+    return _holds_ball(game_state, team_id, 0)
 
 
 def _defender_support_position(game_state: dict, team_id: int) -> dict:
@@ -596,6 +605,25 @@ def _safe_pass_target(game_state: dict, team_id: int, player_id: int):
 GK_SAFE_PASS = 0.5  # minimum success_probability for a distribution to count as safe
 
 
+GK_CROWD_RADIUS = 3.0  # opponents within this distance of the centre of our goal line count as crowding it
+GK_SHOOT_WHEN_CROWDED = True  # False: fall back to a long KICK to the farthest outlet (no SHOOT from the keeper)
+GK_CROWD_COUNT = 2     # two or more opponents -> the keeper must clear long; with 0-1 the normal distribution applies
+
+
+def _opponents_near_own_goal(game_state: dict, team_id: int) -> int:
+    """Opposing outfield players within GK_CROWD_RADIUS of the centre of our goal line."""
+    my_goal_x, _ = get_goal_positions(game_state, team_id)
+    count = 0
+    for p in game_state.get("players", []) or []:
+        # The opposing goalkeeper is excluded: it never crowds our goal.
+        if _is_home(p) == (team_id == 0) or _player_idx_of(p) == 0:
+            continue
+        pos = p.get("position") or {}
+        if math.hypot(float(pos.get("x", 0.0)) - my_goal_x, float(pos.get("y", 0.0))) <= GK_CROWD_RADIUS:
+            count += 1
+    return count
+
+
 def _gk_distribution_plan(game_state: dict, team_id: int, requested_target=None) -> tuple[int, str]:
     """Return (target_player_id, method) for a GK holding the ball.
 
@@ -624,6 +652,17 @@ def _gk_distribution_plan(game_state: dict, team_id: int, requested_target=None)
     options = [o for o in direct_pass_options(game_state, team_id, 0) if o["player_id"] in outlets]
     if not options:
         return 2, "KICK"
+
+    # STRICT RULE (when GK_SHOOT_WHEN_CROWDED is off): crowded goal -> never distribute short. A short
+    # outlet is just recycled back into the crowd and the team gets stuck in front of its goal.
+    # KICK as far upfield as possible, at the outlet farthest from our goal.
+    if not GK_SHOOT_WHEN_CROWDED and _opponents_near_own_goal(game_state, team_id) >= GK_CROWD_COUNT:
+        by_id = {p_idx: p for p in players if _is_home(p) == (team_id == 0)
+                 and (p_idx := _player_idx_of(p)) is not None}
+        far = [o for o in options if o["player_id"] in (2, 3, 4) and o["player_id"] in by_id] or options
+        chosen = max(far, key=lambda o: (goal_distance(by_id[o["player_id"]]) if o["player_id"] in by_id else 0.0,
+                                         1.0 - o["interception_risk"]))
+        return chosen["player_id"], "KICK"
 
     safe = [o for o in options if o["success_probability"] >= GK_SAFE_PASS]
     if safe:
@@ -776,6 +815,31 @@ def _shoot_from_anywhere(cmd: dict, game_state: dict, team_id: int, player_id: i
     cmd["duration"] = 0
 
 
+def _gk_shoot_when_crowded(cmd: dict, game_state: dict, team_id: int, player_id: int,
+                           position_label: str, log) -> None:
+    """STRICT RULE: GK holding the ball with GK_CROWD_COUNT+ opponents near our goal SHOOTs at the
+    opponent goal (full power, corner away from their keeper) instead of distributing.
+
+    Any command the model chose (GK_DISTRIBUTE, MOVE_TO, ...) is replaced. With fewer opponents a
+    model SHOOT is turned back into GK_DISTRIBUTE by the normal keeper rule.
+    """
+    if player_id != 0 or not GK_SHOOT_WHEN_CROWDED or not _holds_ball(game_state, team_id, 0):
+        return
+    crowd = _opponents_near_own_goal(game_state, team_id)
+    if crowd < GK_CROWD_COUNT:
+        return
+    players = game_state.get("players", []) or []
+    me = _player_by_index(players, team_id, 0, True) or {}
+    opp_gk = _player_by_index(players, team_id, 0, False)
+    gk_y = float((opp_gk.get("position") or {}).get("y", 0.0)) if opp_gk else None
+    aim = _aim_for_open_goal(float((me.get("position") or {}).get("y", 0.0)), gk_y)
+    if cmd.get("commandType") != "SHOOT":
+        log.info(f"{position_label} holds ball, {crowd} opponents near our goal, {cmd.get('commandType')} -> SHOOT {aim} power={LONG_SHOT_POWER}")
+    cmd["commandType"] = "SHOOT"
+    cmd["parameters"] = {"aim_location": aim, "power": LONG_SHOT_POWER}
+    cmd["duration"] = 0
+
+
 def _forward_good_position_shoot(cmd: dict, game_state: dict, team_id: int, player_id: int,
                                  position_label: str, log) -> None:
     """Prefer a shot when a forward owns the ball in a high-quality scoring position."""
@@ -857,6 +921,7 @@ def adjust_commands(commands: list[dict], game_state: dict, team_id: int, player
     for cmd in commands:
         ctype = cmd.get("commandType")
         params = cmd.setdefault("parameters", {})
+        _gk_shoot_when_crowded(cmd, game_state, team_id, player_id, position_label, log)
         _shoot_from_anywhere(cmd, game_state, team_id, player_id, position_label, log)
         _forward_good_position_shoot(cmd, game_state, team_id, player_id, position_label, log)
         ctype = cmd.get("commandType")
@@ -874,7 +939,9 @@ def adjust_commands(commands: list[dict], game_state: dict, team_id: int, player
         _low_stamina_must_pass(cmd, game_state, team_id, player_id, position_label, log)
         ctype = cmd.get("commandType")
         params = cmd.setdefault("parameters", {})
-        if player_id == 0 and ctype != "GK_DISTRIBUTE" and holder_is_me(game_state.get("ball", {}) or {}, players, team_id, 0):
+        gk_crowd_shot = (player_id == 0 and ctype == "SHOOT" and GK_SHOOT_WHEN_CROWDED
+                         and _opponents_near_own_goal(game_state, team_id) >= GK_CROWD_COUNT)
+        if player_id == 0 and ctype != "GK_DISTRIBUTE" and not gk_crowd_shot and _holds_ball(game_state, team_id, 0):
             log.info(f"{position_label} holds ball, {ctype} -> GK_DISTRIBUTE to DEF")
             cmd["commandType"] = "GK_DISTRIBUTE"
             cmd["parameters"] = {"target_player_id": 1, "method": "THROW"}
@@ -886,7 +953,9 @@ def adjust_commands(commands: list[dict], game_state: dict, team_id: int, player
             safe_target, method = _gk_distribution_plan(game_state, team_id, requested_target)
             if requested_target != safe_target:
                 log.info(f"GK distribution target {requested_target} -> outlet {safe_target}")
-            log.info(f"GK distribution: target={safe_target} method={method}")
+            log.info(f"GK distribution: target={safe_target} method={method}"
+                     + (f" (crowd: {_opponents_near_own_goal(game_state, team_id)} opponents near our goal)"
+                        if _opponents_near_own_goal(game_state, team_id) >= GK_CROWD_COUNT else ""))
             params["target_player_id"] = safe_target
             params["method"] = method
         if player_id != 0 and ctype == "MOVE_TO" and holder_side in ("them", "free"):
@@ -1224,15 +1293,48 @@ def build_analysis_tools(mcp_client, game_state: dict, team_id: int, player_id: 
     return TickTools(mcp_client, game_state, team_id, player_id, position_label, log)
 
 
+COACH_MAX_MESSAGES = 5   # newest coach messages shown to the model
+COACH_MAX_CHARS = 300    # per message; keeps the prompt (and latency) bounded
+
+
+def coach_messages(game_state: dict) -> list[str]:
+    """Latest coach instructions from gameState.teamChat as plain strings.
+
+    The portal's entry format is not documented and the sample tick has an empty list,
+    so accept plain strings as well as objects (message / text / content / msg / body),
+    skip blanks, and keep only the newest COACH_MAX_MESSAGES.
+    """
+    chat = (game_state or {}).get("teamChat") or []
+    if isinstance(chat, (str, dict)):
+        chat = [chat]
+    messages: list[str] = []
+    for entry in chat:
+        if isinstance(entry, dict):
+            text = next((entry[k] for k in ("message", "text", "content", "msg", "body", "instruction")
+                         if isinstance(entry.get(k), str)), None)
+            if text is None:
+                text = json.dumps(entry, default=str, separators=(",", ":"))
+        else:
+            text = str(entry) if entry is not None else ""
+        text = " ".join(text.split())
+        if text:
+            messages.append(text[:COACH_MAX_CHARS])
+    return messages[-COACH_MAX_MESSAGES:]
+
+
 def tick_message(state_summary: str, team_id: int, player_id: int,
                  pass_options: list[dict] | None = None,
                  shot_evaluations: list[dict] | None = None,
                  open_spaces: list[dict] | None = None,
-                 defensive_assignment: dict | None = None) -> str:
+                 defensive_assignment: dict | None = None,
+                 coach: list[str] | None = None) -> str:
     # The handler injects team_id/player_id into every tool call; the model needs neither.
-    if not pass_options and not shot_evaluations and not open_spaces and not defensive_assignment:
+    if not pass_options and not shot_evaluations and not open_spaces and not defensive_assignment and not coach:
         return state_summary
     parts = [state_summary]
+    if coach:
+        parts.append("COACH INSTRUCTIONS (live messages from the human coach, newest last; follow them "
+                     "unless they break your hard limits):\n" + "\n".join(f"- {m}" for m in coach))
     if pass_options:
         parts.append("PASS OPTIONS FOR CURRENT PLAYER (direct calculation, current tick):\n" + json.dumps(
             pass_options, separators=(",", ":"), default=str
@@ -1354,6 +1456,28 @@ def _shot_gate(commands: list[dict], game_state: dict, team_id: int, player_id: 
     return commands
 
 
+SHOOT_POWER_BOOST = 1.10  # every SHOOT is sent 10% stronger than computed/chosen, capped at 1.0
+
+
+def boost_shot_power(commands: list[dict], position_label: str, log) -> list[dict]:
+    """Final step: scale the power of every SHOOT by SHOOT_POWER_BOOST (max 1.0).
+
+    Runs once, after adjust_commands and _shot_gate, which both set or overwrite power,
+    so the boost is never applied twice or lost.
+    """
+    for cmd in commands:
+        if cmd.get("commandType") != "SHOOT":
+            continue
+        params = cmd.setdefault("parameters", {})
+        old = params.get("power")
+        if not isinstance(old, (int, float)):
+            continue
+        params["power"] = round(min(1.0, float(old) * SHOOT_POWER_BOOST), 2)
+        if params["power"] != old:
+            log.info(f"{position_label} SHOOT power {old} -> {params['power']}")
+    return commands
+
+
 def create_memory_gateway_invoke_handler(
     app,
     agent: Agent,
@@ -1427,6 +1551,9 @@ def create_memory_gateway_invoke_handler(
             state_summary = summarize_state(
                 game_state, team_id, effective_pid, position_label
             )
+            coach = coach_messages(game_state)
+            if coach:
+                log.info(f"{position_label} coach messages: {coach}")
             log.info(f"{position_label} memory+gateway agent invoked for team {team_id}, controlling player {effective_pid}.")
             _log_geometry(game_state, team_id, effective_pid, position_label, log)
 
@@ -1442,7 +1569,7 @@ def create_memory_gateway_invoke_handler(
             t_start = time.monotonic()
             tick_tools = build_analysis_tools(mcp_client, game_state, team_id, effective_pid, position_label, log)
             future = _TICK_POOL.submit(
-                agent, tick_message(state_summary, team_id, effective_pid, pass_options, shot_evaluations, open_spaces, defensive_assignment), tick_tools.tools
+                agent, tick_message(state_summary, team_id, effective_pid, pass_options, shot_evaluations, open_spaces, defensive_assignment, coach), tick_tools.tools
             )
             try:
                 response = future.result(timeout=TICK_DEADLINE_S)
@@ -1469,12 +1596,14 @@ def create_memory_gateway_invoke_handler(
             if commands:
                 commands = adjust_commands(commands, game_state, team_id, effective_pid, position_label, log)
                 commands = _shot_gate(commands, game_state, team_id, effective_pid, mcp_client, log, position_label, shot_result)
+                commands = boost_shot_power(commands, position_label, log)
                 log.info(f"{position_label} returned: {json.dumps(commands)}")
             else:
                 log.warn(f"LLM parse failed or out of range, using fallback. Response: {response_text[:200]}")
                 commands = fallback_fn(game_state, team_id, effective_pid)
                 commands = adjust_commands(commands, game_state, team_id, effective_pid, position_label, log)
                 commands = _shot_gate(commands, game_state, team_id, effective_pid, mcp_client, log, position_label, shot_result)
+                commands = boost_shot_power(commands, position_label, log)
                 log.info(f"Fallback returned {len(commands)} commands")
             t_end = time.monotonic()
             log.info(

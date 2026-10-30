@@ -31,7 +31,7 @@ COMMAND_GROUPS = {
 # Command set per position (player id -> allowed commandTypes).
 # RESET is intentionally excluded: it clears overrides for the whole team.
 POSITION_COMMANDS = {
-    "GK":   ["MOVE_TO", "GK_DISTRIBUTE", "INTERCEPT", "PRESS_BALL", "SET_STANCE", "CLEAR_OVERRIDE"],
+    "GK":   ["MOVE_TO", "GK_DISTRIBUTE", "SHOOT", "INTERCEPT", "PRESS_BALL", "SET_STANCE", "CLEAR_OVERRIDE"],
     "DEF":  ["MOVE_TO", "PASS", "SHOOT", "SLIDE_TACKLE", "MARK", "INTERCEPT", "PRESS_BALL", "SET_STANCE", "CLEAR_OVERRIDE"],
     "MID":  ["MOVE_TO", "PASS", "SHOOT", "SLIDE_TACKLE", "MARK", "INTERCEPT", "PRESS_BALL", "FOLLOW_PLAYER", "SET_STANCE", "CLEAR_OVERRIDE"],
     "FWD1": ["MOVE_TO", "PASS", "SHOOT", "PRESS_BALL", "FOLLOW_PLAYER", "SET_STANCE", "CLEAR_OVERRIDE"],
